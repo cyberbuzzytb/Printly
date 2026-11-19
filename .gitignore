@@ -1,0 +1,9 @@
+.research/
+.tools/
+bin/
+obj/
+publish/
+OPrint/
+.vs/
+*.user
+*.log
