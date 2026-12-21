@@ -81,4 +81,8 @@ To try the service and settings page without Windows printers, set `PRINTLY_SIMU
 
 The MIT license covers Printly's original source and icon. See [third-party notices](THIRD-PARTY-NOTICES.md) and [research findings](docs/research/oprint-findings.md) for interoperability work using official REA. O'Print binaries, proprietary code/assets, local captures and analysis databases are excluded from this repository and releases.
 
-Version 0.2 printing was confirmed on an iPhone with an HP Ink Tank 310 series. Version 0.3 replaces the desktop app with the service, tray and settings page; it has been verified with protocol tests and simulated printers, and still needs a pass on real Windows hardware and an iPhone before release.
+Version 0.2 printing was confirmed on an iPhone with an HP Ink Tank 310 series. Version 0.3 replaces the desktop app with the service, tray and settings page. It passes the protocol tests on Windows and Linux, and a Windows smoke test found and advertised that HP printer; a full iPhone print test of 0.3 is still to come.
+
+## Credits
+
+Printly is made by [cyberbuzzytb](https://github.com/cyberbuzzytb) with Claude (Anthropic) as a contributor. Claude wrote and tested much of version 0.3 and is listed as a co-author on those commits.
