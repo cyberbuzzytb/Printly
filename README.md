@@ -1,52 +1,84 @@
 # Printly
 
-Free, open-source AirPrint for Windows. Share Windows printer queues with iPhone and iPad over your local network. Documents stay on your PC and local network; no account, subscription, or cloud printing service.
+Free, open-source AirPrint for Windows. Share Windows printers with iPhone and iPad (and other IPP clients) over your local network. Documents stay on your PC and local network; no account, subscription, or cloud printing service.
 
 ## Install
 
-Download **Printly-0.2.0-Setup.exe** from this repository's Releases and run it. Setup installs for your Windows account in `%LOCALAPPDATA%\Programs\Printly`, adds Start menu shortcuts, and offers a desktop shortcut and startup at sign-in. Windows asks for administrator permission once to add local-subnet firewall rules. Upgrades use the same application path.
+Download **Printly-0.3.0-Setup.exe** from this repository's Releases and run it. Windows asks for administrator permission once, because Printly now installs as a background **Windows service**:
 
-Choose printers to share in Printly. Keep the PC awake and on the same network as your iPhone or iPad. Open the iOS print menu and select your shared printer.
+- Sharing starts when the PC boots, before anyone signs in, and the service restarts itself if it ever stops unexpectedly.
+- The service runs as the low-privilege `LOCAL SERVICE` account and is installed in `C:\Program Files\Printly`.
+- Setup adds firewall rules limited to your local subnet, a Start menu entry and (optionally) the tray icon for everyone who signs in.
+- Upgrading from 0.2 removes the old per-user app and carries over your shared printers and defaults.
 
-Closing the window keeps Printly running in the system tray by default. Double-click the tray icon to reopen it; use **Quit Printly** in its menu to exit. Background sharing runs in your signed-in Windows session, not before sign-in. You can change this behavior in the app.
+Keep the PC awake and on the same network as your iPhone or iPad, then open the iOS print menu and pick your printer.
 
-## Customize
+## Tray icon and settings
 
-- Light, Dark, or System appearance, with Violet, Ocean, Mint, or Rose accents.
-- Per-printer paper size and Draft, Normal, or High print quality.
-- Select a printer for default color mode, single/double-sided printing, and copies.
-- Paper, color, and duplex choices reflect the Windows driver's capabilities. An explicit iPhone job choice overrides defaults.
-- Start with Windows, share on launch, and keep running when closed are separate settings.
-- Printer defaults are saved in `%LOCALAPPDATA%\Printly\settings.json`; Windows printer defaults are not modified.
+The small Printly icon in the notification area gives quick controls: **Open settings**, **Start/Stop sharing**, a **Shared printers** list with on/off toggles, **Refresh printers**, **Open log folder**, and **Exit** (closing the icon does not stop sharing). It shows a notification when a job prints or fails.
+
+**Open settings** opens a page in your browser at `http://127.0.0.1:8639`. It is only reachable from this PC and needs the tray's one-time link. There you can:
+
+- turn sharing and individual printers on or off;
+- set per-printer defaults for paper size, color, one/two-sided, quality and copies (choices made on the phone always win);
+- see recent jobs and the protocol log.
+
+Paper sizes, color and duplex options reflect what the Windows driver reports. Settings live in `%ProgramData%\Printly\settings.json`; Windows printer defaults are not modified.
+
+## How printing works
+
+Bonjour/mDNS advertises `_ipp._tcp` with the AirPrint `_universal` subtype on every active network adapter, answering each with that adapter's own address (so VPN, Hyper-V or multiple adapters don't hide the printer). IPP listens on TCP 631, falling back to 8631, 8632, then 18631.
+
+Accepted documents: PDF, Apple Raster (URF), JPEG and PNG. The phone gets an answer immediately and the job prints in the background, one job at a time per printer, so slow printers no longer cause iOS to resend jobs. Printing uses the Windows GDI path: PDF pages are drawn as vectors by PDFium, photos by GDI+ (with EXIF rotation), and Apple Raster pages as images. Content already shaped like the paper is placed at true size; anything else is scaled to fit. The installed printer driver does the device-specific work.
+
+Printly advertises the queue as ready; the settings page shows the real Windows status. A completed job means Windows accepted it, not that paper physically came out. Limits: 256 MB per upload and 500 pages per PDF.
+
+Diagnostics go to `%ProgramData%\Printly\protocol.log` (rotated at 2 MB). Document contents are never logged. There is no telemetry.
+
+## Linux
+
+Printly also runs on Linux (Debian, Ubuntu, Raspberry Pi OS and others) and shares your CUPS printers to iPhones and iPads. Install the `.deb`, or use the `.tar.gz` with `install.sh` on other distributions. See [docs/linux.md](docs/linux.md); build with `scripts/build-linux.sh`.
 
 ## Firewall and uninstall
 
-Setup registers TCP 631, 8631, 8632 and 18631 and UDP 5353, restricted to the installed executable and local subnet. Normal app startup does not request elevation. If permission was declined during setup, **Allow local printing** completes the setup. Portable copies use their own path and may need that one-time action.
-
-Uninstall using Windows Settings or the **Uninstall Printly** Start menu shortcut. Uninstall requests permission to remove firewall rules, then removes the app, startup entry and shortcuts. Saved printer preferences are retained. Setup requires portable Printly instances to be quit before installing.
+Setup registers TCP 631, 8631, 8632 and 18631 and UDP 5353, restricted to `PrintlyService.exe` and the local subnet. Uninstall from Windows Settings or the **Uninstall Printly** Start menu entry; it stops and removes the service, firewall rules, tray autostart and shortcuts. Saved settings in `%ProgramData%\Printly` are kept.
 
 ## Build
 
-Requires Windows x64 and the .NET 9 SDK. NuGet restore needs internet access. All runtime dependencies and build tools used by this project are free.
+Requires Windows x64 and the .NET 9 SDK. Native AOT builds (the default) also need Visual Studio's **Desktop development with C++** workload; pass `-NoAot` to build without it.
 
 ```powershell
-dotnet build Printly/Printly.csproj -c Release
-dotnet run --project tests/Printly.ProtocolChecks -c Release
-./scripts/build-installer.ps1
+dotnet test tests/Printly.Core.Tests -c Release
+./scripts/build-installer.ps1          # or: ./scripts/build-installer.ps1 -NoAot
 ```
 
-The installer script publishes the self-contained app and embeds it in the independently implemented WPF setup executable. No installer compiler is required. Outputs go to `publish/`, which is excluded from Git. The setup project's payload name currently targets version 0.2.0; update it when changing the release version.
+Outputs go to `publish/`, which is excluded from Git.
 
-## Protocols and formats
+| Project | What it is |
+| --- | --- |
+| `Printly.Core` | Platform-neutral IPP/2.0 server, HTTP framing, Bonjour responder, job queue, Apple Raster decoder |
+| `Printly.Host` | Shared service logic: printer refresh, settings store, localhost settings page and API |
+| `Printly.Service` | Windows service: printer discovery (winspool), GDI and PDFium printing |
+| `Printly.Linux` | Linux service (`printly`): shares CUPS queues, systemd unit, .deb packaging |
+| `Printly.Tray` | Notification-area helper (plain Win32, Native AOT) |
+| `Printly.Setup` | Installer and uninstaller |
+| `tests/Printly.Core.Tests` | Unit, protocol and fuzz tests (run on any OS) |
+| `tools/Printly.TestHost` | Runs the core with simulated printers, for `ipptool` and manual testing |
 
-Bonjour/mDNS advertises `_ipp._tcp` and its AirPrint universal subtype. IPP listens on TCP 631, falling back to 8631, 8632, then 18631. HTTP supports Content-Length and chunked uploads, including 100-continue. Documents supported: Apple Raster/URF, PDF, JPEG and PNG. Jobs are rendered and sent through Windows XPS and the installed printer driver.
+### Conformance testing
 
-Printly intentionally advertises the bridge as IPP idle/ready; the UI shows Windows queue status. This does not make an offline physical device available. Ink supply reporting is not implemented. Job results mean Windows accepted the document, not that paper physically exited the printer. Current safety limits include 256 MB per upload, 50 PDF pages and 50 million decoded pixels. Some advanced IPP media options are not implemented.
+The core passes the CUPS `ipptool` IPP/1.1 and IPP/2.0 conformance suites. On Linux or macOS with CUPS installed:
 
-Protocol metadata diagnostics rotate at 2 MB in `%LOCALAPPDATA%\Printly\protocol.log`. Document bodies are not logged. Logs are local and can include network addresses and printer/job identifiers. There is no telemetry upload.
+```sh
+dotnet run --project tools/Printly.TestHost -- 8631 /tmp/printly-jobs --no-bonjour &
+cd /usr/share/cups/ipptool   # macOS: /usr/share/cups/ipptool
+ipptool -t -f /path/to/test.pdf ipp://localhost:8631/ipp/print/test-color-duplex ipp-2.0.test
+```
+
+To try the service and settings page without Windows printers, set `PRINTLY_SIMULATE=1`; jobs are saved to the spool folder instead of printed.
 
 ## Research and licensing
 
-The MIT license covers Printly's original source and icon. See [third-party notices](THIRD-PARTY-NOTICES.md) for PDFium dependencies and [research findings](docs/research/oprint-findings.md) for interoperability work using official REA. O'Print binaries, proprietary code/assets, local captures and analysis databases are excluded from this repository and releases.
+The MIT license covers Printly's original source and icon. See [third-party notices](THIRD-PARTY-NOTICES.md) and [research findings](docs/research/oprint-findings.md) for interoperability work using official REA. O'Print binaries, proprietary code/assets, local captures and analysis databases are excluded from this repository and releases.
 
-Selection and printing were confirmed on an iPhone with an HP Ink Tank 310 series. Protocol checks cover IPP encoding, URF capabilities, saved defaults and job acknowledgement. Theme/tray/installer UI verification depends on Computer Use access. Additional physical testing is needed for quality, duplex and background startup across supported drivers.
+Version 0.2 printing was confirmed on an iPhone with an HP Ink Tank 310 series. Version 0.3 replaces the desktop app with the service, tray and settings page; it has been verified with protocol tests and simulated printers, and still needs a pass on real Windows hardware and an iPhone before release.

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Platform-neutral protocol core: IPP, HTTP framing, Bonjour/mDNS, job queue and
+       Apple Raster decoding. No Windows dependencies, so it can be tested anywhere
+       (including against CUPS ipptool on Linux). -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Printly.Core</RootNamespace>
+    <AssemblyName>Printly.Core</AssemblyName>
+    <Version>0.3.0</Version>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Printly.Core.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,193 @@
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using Printly.Core;
+using Printly.Core.Ipp;
+using Printly.Core.Raster;
+using Printly.Host;
+using static Printly.Core.Ipp.IppValue;
+
+namespace Printly.Linux;
+
+/// <summary>
+/// Linux: discovers CUPS queues with CUPS-Get-Printers and forwards each job to CUPS with IPP Print-Job,
+/// so CUPS filters and drivers do the device work. Talks to CUPS over its local socket.
+/// </summary>
+internal sealed class CupsPlatform : IPrinterPlatform
+{
+    private const ushort CupsGetPrinters = 0x4002;
+    // CUPS normally holds port 631, so Printly starts at 8631 on Linux.
+    public IReadOnlyList<int> IppPorts { get; } = [8631, 8632, 18631];
+    public string Name => "Linux (CUPS)";
+    private readonly CupsClient cups = new();
+
+    public async Task<List<PlatformPrinter>> EnumerateAsync(Action<string> log, CancellationToken token)
+    {
+        var request = CupsClient.Request(CupsGetPrinters, "ipp://localhost/", op => op.Add("requested-attributes",
+            new[] { "printer-name", "printer-make-and-model", "printer-location", "printer-state", "printer-state-reasons", "printer-state-message",
+                "color-supported", "sides-supported", "media-supported", "media-default", "printer-type", "device-uri", "document-format-supported" }
+            .Select(k => Str(IppTag.Keyword, k)).ToArray()));
+        IppMessage response;
+        try { response = await cups.SendAsync("/", request, [], token); }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException or IppParseException)
+        {
+            log("CUPS unreachable: " + ex.Message);
+            return [];
+        }
+        if (response.Code == 0x0406) return []; // no printers
+        if (response.Code >= 0x0400) { log($"CUPS-Get-Printers failed status=0x{response.Code:X4}"); return []; }
+
+        var result = new List<PlatformPrinter>();
+        foreach (var group in response.Groups.Where(g => g.Tag == IppTag.PrinterGroup))
+        {
+            string? Get(string name) => group.Attributes.FirstOrDefault(a => a.Name == name)?.String;
+            IEnumerable<string> All(string name) => group.Attributes.FirstOrDefault(a => a.Name == name)?.Strings ?? [];
+            string? name = Get("printer-name");
+            if (string.IsNullOrEmpty(name)) continue;
+            int type = group.Attributes.FirstOrDefault(a => a.Name == "printer-type")?.Int ?? 0;
+            int state = group.Attributes.FirstOrDefault(a => a.Name == "printer-state")?.Int ?? 3;
+            string device = Get("device-uri") ?? "";
+            var media = All("media-supported").Where(m => MediaCatalog.Find(m) is not null).Distinct().ToArray();
+            var formats = All("document-format-supported").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            string defaultMedia = Get("media-default") is { } d && media.Contains(d) ? d : media.FirstOrDefault() ?? MediaCatalog.FallbackPwg;
+            result.Add(new PlatformPrinter(
+                name,
+                Get("printer-make-and-model") ?? "CUPS printer",
+                Get("printer-location") ?? "",
+                StatusText(state, All("printer-state-reasons").ToList(), Get("printer-state-message")),
+                group.Attributes.FirstOrDefault(a => a.Name == "color-supported")?.First?.AsBool() ?? false,
+                All("sides-supported").Any(s => s.StartsWith("two-sided", StringComparison.Ordinal)),
+                IsVirtual: device.StartsWith("cups-pdf:", StringComparison.OrdinalIgnoreCase) || device.StartsWith("file:", StringComparison.OrdinalIgnoreCase) || (type & 0x0001) != 0,
+                IsConnection: (type & 0x0002) != 0,
+                media,
+                defaultMedia) { Native = new CupsQueue(formats.Contains("image/urf")) });
+        }
+        return result.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static string StatusText(int state, List<string> reasons, string? message)
+    {
+        if (state == 5) return string.IsNullOrWhiteSpace(message) ? "Stopped" : "Stopped: " + message;
+        string reason = reasons.FirstOrDefault(r => r != "none") ?? "";
+        if (reason.Contains("offline", StringComparison.Ordinal)) return "Offline";
+        if (reason.StartsWith("media-empty", StringComparison.Ordinal)) return "Out of paper";
+        if (reason.StartsWith("media-jam", StringComparison.Ordinal)) return "Paper jam";
+        if (reason.StartsWith("marker-supply-low", StringComparison.Ordinal) || reason.StartsWith("toner-low", StringComparison.Ordinal)) return "Ink or toner low";
+        if (reason.StartsWith("marker-supply-empty", StringComparison.Ordinal) || reason.StartsWith("toner-empty", StringComparison.Ordinal)) return "Out of ink or toner";
+        return state == 4 ? "Printing" : "Ready";
+    }
+
+    public IPrintSink CreateSink(Func<string, PlatformPrinter?> lookup, string spoolDirectory, Action<string> log) => new CupsSink(cups, lookup, log);
+
+    internal sealed record CupsQueue(bool AcceptsUrf);
+
+    private sealed class CupsSink(CupsClient cups, Func<string, PlatformPrinter?> lookup, Action<string> log) : IPrintSink
+    {
+        public async Task PrintAsync(PrintJobRequest job, CancellationToken token)
+        {
+            var printer = lookup(job.PrinterName) ?? throw new InvalidOperationException($"The CUPS queue '{job.PrinterName}' no longer exists.");
+            byte[] document = job.Document;
+            string format = job.Format;
+            if (format == "image/urf" && printer.Native is CupsQueue { AcceptsUrf: false })
+            {
+                // CUPS without cups-filters cannot read Apple Raster; hand it a PDF instead.
+                using var pdf = new MemoryStream();
+                UrfToPdf.Convert(document, pdf, new RasterLimits(), token);
+                document = pdf.ToArray();
+                format = "application/pdf";
+            }
+            string uri = "ipp://localhost/printers/" + Uri.EscapeDataString(printer.Name);
+            var request = CupsClient.Request(IppOperation.PrintJob, uri, op => op
+                .Add("job-name", Str(IppTag.Name, job.JobName))
+                .Add("document-format", Str(IppTag.MimeMediaType, format)),
+                user: job.UserName);
+            var attrs = request.Group(IppTag.JobGroup)
+                .Add("copies", Int(job.Options.Copies))
+                .Add("sides", Str(IppTag.Keyword, job.Options.Sides))
+                .Add("print-color-mode", Str(IppTag.Keyword, job.Options.ColorMode))
+                .Add("print-quality", Int(job.Options.Quality, IppTag.Enum))
+                .Add("print-scaling", Str(IppTag.Keyword, job.Options.Scaling is "auto-fit" ? "auto" : job.Options.Scaling));
+            if (printer.Media.Contains(job.Options.Media)) attrs.Add("media", Str(IppTag.Keyword, job.Options.Media));
+            if (job.Options.Orientation is int orientation) attrs.Add("orientation-requested", Int(orientation, IppTag.Enum));
+
+            var response = await cups.SendAsync("/printers/" + Uri.EscapeDataString(printer.Name), request, document, token);
+            if (response.Code >= 0x0400)
+                throw new InvalidOperationException($"CUPS refused the job: {response.String("status-message") ?? "status 0x" + response.Code.ToString("X4")}");
+            log($"PRINTED job={job.JobId} printer={printer.Name} cups-job={response.Int("job-id")} format={format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} copies={job.Options.Copies}");
+        }
+    }
+}
+
+/// <summary>IPP over HTTP to the local CUPS scheduler, preferring its Unix socket.</summary>
+internal sealed class CupsClient
+{
+    private static int requestId;
+    private readonly HttpClient http;
+    private readonly string baseUri;
+
+    public CupsClient()
+    {
+        string? server = Environment.GetEnvironmentVariable("CUPS_SERVER");
+        string socket = server is { Length: > 0 } && server.StartsWith('/') ? server : "/run/cups/cups.sock";
+        if (server is { Length: > 0 } && !server.StartsWith('/'))
+        {
+            http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+            baseUri = "http://" + (server.Contains(':') ? server : server + ":631");
+        }
+        else if (File.Exists(socket) || !File.Exists("/var/run/cups/cups.sock"))
+        {
+            http = UnixSocketClient(socket);
+            baseUri = "http://localhost";
+        }
+        else
+        {
+            http = UnixSocketClient("/var/run/cups/cups.sock");
+            baseUri = "http://localhost";
+        }
+    }
+
+    private static HttpClient UnixSocketClient(string path)
+    {
+        var handler = new SocketsHttpHandler
+        {
+            ConnectCallback = async (_, token) =>
+            {
+                var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                try { await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), token); }
+                catch (SocketException)
+                {
+                    // No socket (CUPS configured for TCP only): fall back to localhost:631.
+                    socket.Dispose();
+                    var tcp = new Socket(SocketType.Stream, ProtocolType.Tcp);
+                    await tcp.ConnectAsync("localhost", 631, token);
+                    return new NetworkStream(tcp, ownsSocket: true);
+                }
+                return new NetworkStream(socket, ownsSocket: true);
+            },
+        };
+        return new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(5) };
+    }
+
+    public static IppMessage Request(ushort operation, string printerUri, Action<IppGroup>? operationAttributes = null, string user = "printly")
+    {
+        var message = new IppMessage { Major = 2, Minor = 0, Code = operation, RequestId = Interlocked.Increment(ref requestId) };
+        var op = message.Group(IppTag.OperationGroup)
+            .Add("attributes-charset", Str(IppTag.Charset, "utf-8"))
+            .Add("attributes-natural-language", Str(IppTag.NaturalLanguage, "en"))
+            .Add("printer-uri", Str(IppTag.Uri, printerUri))
+            .Add("requesting-user-name", Str(IppTag.Name, string.IsNullOrWhiteSpace(user) ? "printly" : user));
+        operationAttributes?.Invoke(op);
+        return message;
+    }
+
+    public async Task<IppMessage> SendAsync(string path, IppMessage request, byte[] document, CancellationToken token)
+    {
+        byte[] head = IppCodec.Encode(request);
+        var body = new byte[head.Length + document.Length];
+        head.CopyTo(body, 0); document.CopyTo(body, head.Length);
+        using var content = new ByteArrayContent(body);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/ipp");
+        using var response = await http.PostAsync(baseUri + path, content, token);
+        response.EnsureSuccessStatusCode();
+        return IppCodec.Parse(await response.Content.ReadAsByteArrayAsync(token));
+    }
+}

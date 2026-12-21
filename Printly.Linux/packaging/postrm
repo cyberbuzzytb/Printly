@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
+if [ "$1" = "purge" ]; then rm -rf /var/lib/private/printly /var/lib/printly; fi
+exit 0

@@ -6,3 +6,6 @@
 *.md text eol=lf
 *.png binary
 *.ico binary
+*.sh text eol=lf
+Printly.Linux/packaging/* text eol=lf
+*.yml text eol=lf

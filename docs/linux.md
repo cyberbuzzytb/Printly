@@ -1,0 +1,33 @@
+# Printly for Linux
+
+Printly shares your CUPS printers with iPhone, iPad and other AirPrint/IPP devices on the local network. It is handy on headless print servers such as a Raspberry Pi, where it gives you one settings page instead of editing CUPS and Avahi by hand.
+
+## Install
+
+**Debian, Ubuntu, Raspberry Pi OS (64-bit):**
+
+```sh
+sudo apt install ./printly_0.3.0_amd64.deb     # or printly_0.3.0_arm64.deb on a Raspberry Pi 3/4/5
+```
+
+**Any other systemd distribution:** unpack `printly-0.3.0-linux-x64.tar.gz` (or `-linux-arm64`) and run `sudo ./install.sh`.
+
+Printly needs CUPS with your printer already set up (`lpstat -p` should list it). It runs as the `printly` systemd service under an unprivileged throwaway user and starts at boot.
+
+## Settings
+
+```sh
+sudo printly settings
+```
+
+prints a one-time link to the settings page. The page only answers on this computer (`127.0.0.1:8639`). From another computer, tunnel it first, for example `ssh -L 8639:127.0.0.1:8639 pi@raspberrypi.local`, then open the link.
+
+New physical printers are shared automatically the first time Printly sees them; PDF and file queues are not.
+
+## Notes
+
+- **Ports:** CUPS normally uses port 631, so Printly listens on 8631 (or 8632, 18631). Bonjour uses UDP 5353. With ufw: `sudo ufw allow 5353/udp && sudo ufw allow 8631:8632/tcp`.
+- **Duplicates:** if CUPS is also sharing a printer (`lpadmin -p NAME -o printer-is-shared=false` turns that off), phones may show it twice.
+- **Formats:** PDF, JPEG and PNG go straight to CUPS. Apple Raster (URF) is passed through when CUPS supports it (cups-filters), and otherwise converted to PDF first.
+- **Logs:** `journalctl -u printly` and `/var/lib/printly/protocol.log`.
+- **Remove:** `sudo apt remove printly` (add `--purge` to delete settings).
