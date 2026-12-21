@@ -22,7 +22,7 @@
   .sub { color:var(--muted); font-size:13px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:14px; }
   label.field { display:flex; flex-direction:column; gap:5px; font-size:12.5px; color:var(--muted); }
-  select, input[type=number] { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
+  select, input[type=number], input[type=text] { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
   button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:9px; padding:7px 14px; cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   button:disabled { opacity:.5; cursor:default; }
@@ -59,9 +59,11 @@
   <div id="banners"></div>
   <div class="row" style="margin:0 4px 10px"><span class="sub" id="hostLine"></span><span class="spacer"></span><button id="refresh">Refresh printers</button></div>
   <div id="printers"></div>
-  <h2>Recent jobs</h2>
+  <h2>Save to this PC</h2>
+  <div id="saveFolder"></div>
+  <div class="row" style="margin:28px 4px 10px"><h2 style="margin:0">Recent jobs</h2><span class="spacer"></span><button id="history">Download history (CSV)</button><button id="clearHistory">Clear history</button></div>
   <div class="card"><table><thead><tr><th>Time</th><th>Document</th><th>Printer</th><th>From</th><th>Result</th></tr></thead><tbody id="jobs"><tr><td colspan="5" class="sub">No jobs yet.</td></tr></tbody></table></div>
-  <h2>Diagnostics</h2>
+  <div class="row" style="margin:28px 4px 10px"><h2 style="margin:0">Diagnostics</h2><span class="spacer"></span><button id="diagnostics">Copy diagnostics</button></div>
   <div class="card"><details id="logBox"><summary>Show protocol log</summary><pre id="log"></pre></details></div>
 </main>
 <div id="toast" role="status"></div>
@@ -96,6 +98,36 @@
 
   function field(label, control) { return el("label", { className: "field" }, label, control); }
 
+  function text(value, placeholder, onChange, maxLength) {
+    const t = el("input", { type: "text", value: value || "", placeholder: placeholder || "", maxLength: maxLength || 100 });
+    t.addEventListener("change", () => onChange(t.value));
+    return t;
+  }
+
+  async function updateSaveFolder(change) {
+    try { await api("/api/save-folder", change); toast("Saved"); }
+    catch (e) { toast(e.message); }
+    await load();
+  }
+
+  function renderSaveFolder(f) {
+    const toggle = el("input", { type: "checkbox", checked: f.enabled, ariaLabel: "Share the Save as PDF printer" });
+    toggle.addEventListener("change", () => updateSaveFolder({ enabled: toggle.checked }));
+    const card = el("div", { className: "card" + (f.enabled ? "" : " muted-card") },
+      el("div", { className: "row" },
+        el("div", {}, el("div", { className: "name", textContent: "Save as PDF" }),
+          el("div", { className: "sub", textContent: "A printer that saves what you print from your phone into a folder on this PC, instead of printing on paper." })),
+        el("span", { className: "spacer" }), el("label", { className: "switch" }, toggle, el("span"))));
+    {
+      card.append(el("div", { className: "grid" },
+        field("Name on phones", text(f.displayName, f.sharedAs, v => updateSaveFolder({ displayName: v }), 60)),
+        field("Folder", text(f.folder === f.defaultFolder ? "" : f.folder, f.defaultFolder, v => updateSaveFolder({ folder: v }), 260))));
+      card.append(el("div", { className: "sub", style: "margin-top:10px", textContent:
+        "Files go to " + f.folder + ". PDFs and photos are saved as sent; iPhone raster prints become PDFs. Tip: choose a OneDrive, Dropbox or Google Drive folder to get them on every device." }));
+    }
+    return card;
+  }
+
   async function update(name, change) {
     try { await api("/api/printer", Object.assign({ name }, change)); toast("Saved"); }
     catch (e) { toast(e.message); }
@@ -112,7 +144,8 @@
     if (p.isConnection) tags.append(el("span", { className: "tag", textContent: "Network connection" }));
     const card = el("div", { className: "card" + (p.shared ? "" : " muted-card") },
       el("div", { className: "row" },
-        el("div", {}, el("div", { className: "name", textContent: p.name }), el("div", { className: "sub", textContent: [p.driver, p.location, p.status].filter(Boolean).join(" · ") })),
+        el("div", {}, el("div", { className: "name", textContent: p.name }), el("div", { className: "sub", textContent: [p.driver, p.location, p.status].filter(Boolean).join(" · ") }),
+          p.shared ? el("div", { className: "sub", textContent: "Phones see: " + p.sharedAs }) : ""),
         el("span", { className: "spacer" }), tags,
         el("label", { className: "switch" }, toggle, el("span"))));
     if (p.shared) {
@@ -121,6 +154,9 @@
       const sides = twoSided ? [["one-sided", "One-sided"], ["two-sided-long-edge", "Two-sided, long edge"], ["two-sided-short-edge", "Two-sided, short edge"]] : [["one-sided", "One-sided"]];
       const copies = el("input", { type: "number", min: 1, max: 99, value: p.copies });
       copies.addEventListener("change", () => update(p.name, { copies: Number(copies.value) }));
+      card.append(el("div", { className: "grid" },
+        field("Name on phones", text(p.displayName, p.sharedAs, v => update(p.name, { displayName: v }), 60)),
+        field("Location", text(p.customLocation, p.location || "For example: Study, 1st floor", v => update(p.name, { location: v }), 100))));
       card.append(el("div", { className: "grid" },
         field("Paper size", select(p.mediaChoices.map(m => [m.pwg, m.label]), p.media, v => update(p.name, { media: v }))),
         field("Color", select(colors, p.colorMode, v => update(p.name, { colorMode: v }))),
@@ -149,6 +185,7 @@
     if (s.warning) banners.append(el("div", { className: "banner warn", textContent: s.warning }));
     const list = $("printers"); list.replaceChildren(...s.printers.map(renderPrinter));
     if (!s.printers.length) list.append(el("div", { className: "card sub", textContent: "Windows has no printers installed for all users. Add a printer in Windows Settings, then select Refresh printers." }));
+    $("saveFolder").replaceChildren(renderSaveFolder(s.saveFolder));
     const jobs = $("jobs"); jobs.replaceChildren();
     for (const j of s.jobs) jobs.append(el("tr", {},
       el("td", { textContent: new Date(j.time).toLocaleTimeString() }), el("td", { textContent: j.name }), el("td", { textContent: j.printer }),
@@ -162,7 +199,7 @@
       state = await api("/api/state");
       const focused = document.activeElement;
       // Don't redraw under the user while they are choosing a value.
-      if (!(focused && focused.closest && focused.closest("#printers") && ["SELECT", "INPUT"].includes(focused.tagName))) render();
+      if (!(focused && focused.closest && (focused.closest("#printers") || focused.closest("#saveFolder")) && ["SELECT", "INPUT"].includes(focused.tagName))) render();
     }
     catch (e) { $("statusDot").className = "dot bad"; $("statusText").textContent = token ? e.message : "Open settings from the Printly tray icon."; }
     finally { busy = false; }
@@ -172,6 +209,24 @@
   $("sharing").addEventListener("change", async (e) => { try { await api("/api/sharing", { enabled: e.target.checked }); } catch (x) { toast(x.message); } load(); });
   $("refresh").addEventListener("click", async () => { try { await api("/api/refresh", {}); toast("Looking for printers…"); setTimeout(load, 1500); } catch (x) { toast(x.message); } });
   $("logBox").addEventListener("toggle", load);
+  $("history").addEventListener("click", async () => {
+    try {
+      const csv = await api("/api/history.csv");
+      const a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "printly-history.csv" });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (x) { toast(x.message); }
+  });
+  $("clearHistory").addEventListener("click", async () => {
+    if (!confirm("Delete the saved print history? Recent jobs on this page stay until the service restarts.")) return;
+    try { await api("/api/history/clear", {}); toast("History cleared"); } catch (x) { toast(x.message); }
+  });
+  $("diagnostics").addEventListener("click", async () => {
+    try {
+      const report = await api("/api/diagnostics");
+      try { await navigator.clipboard.writeText(report); toast("Copied. Paste it into a GitHub issue."); }
+      catch { $("log").textContent = report; $("logBox").open = true; toast("Select the text below and copy it."); }
+    } catch (x) { toast(x.message); }
+  });
   load();
   setInterval(() => { if (!document.hidden) load(); }, 4000);
 })();

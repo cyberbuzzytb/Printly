@@ -14,6 +14,18 @@ public sealed class PrinterSettings
     public int Quality { get; set; } = 4;
     /// <summary>Some drivers report "duplex" for manual flipping, which needs someone at the PC. Lets the user hide it.</summary>
     public bool AllowTwoSided { get; set; } = true;
+    /// <summary>Name shown on phones; null means "Queue @ HOST".</summary>
+    public string? DisplayName { get; set; }
+    /// <summary>Location shown on phones; null means the operating system's location.</summary>
+    public string? Location { get; set; }
+}
+
+/// <summary>The built-in "Save as PDF" printer that writes jobs to a folder.</summary>
+public sealed class SaveFolderSettings
+{
+    public bool Enabled { get; set; }
+    public string? Folder { get; set; }
+    public string? DisplayName { get; set; }
 }
 
 public sealed class ServiceSettings
@@ -21,6 +33,7 @@ public sealed class ServiceSettings
     public int Version { get; set; } = 1;
     public bool SharingEnabled { get; set; } = true;
     public List<PrinterSettings> Printers { get; set; } = [];
+    public SaveFolderSettings SaveFolder { get; set; } = new();
 }
 
 /// <summary>Settings in %ProgramData%\Printly, written atomically so a crash never leaves a half file.</summary>
@@ -65,17 +78,23 @@ public sealed record MediaChoice(string Pwg, string Label);
 
 public sealed record PrinterView(
     string Name, string Driver, string Location, string Status, bool IsColor, bool IsDuplex, bool IsVirtual, bool IsConnection,
-    bool Shared, string Media, IReadOnlyList<MediaChoice> MediaChoices, int Copies, string ColorMode, string Sides, int Quality, string Path, bool AllowTwoSided);
+    bool Shared, string Media, IReadOnlyList<MediaChoice> MediaChoices, int Copies, string ColorMode, string Sides, int Quality, string Path, bool AllowTwoSided,
+    string? DisplayName, string? CustomLocation, string SharedAs);
+
+public sealed record SaveFolderView(bool Enabled, string Folder, string DefaultFolder, string? DisplayName, string SharedAs, string Path);
 
 public sealed record JobView(int Id, string Printer, string Name, string User, string State, string Message, DateTimeOffset Time);
 
 public sealed record StateView(
     string Version, bool SharingEnabled, bool Running, string Host, int Port, string? Error, string? Warning,
-    IReadOnlyList<PrinterView> Printers, IReadOnlyList<JobView> Jobs);
+    IReadOnlyList<PrinterView> Printers, IReadOnlyList<JobView> Jobs, SaveFolderView SaveFolder);
 
 public sealed record SharingRequest(bool Enabled);
 
-public sealed record PrinterUpdate(string Name, bool? Shared, string? Media, int? Copies, string? ColorMode, string? Sides, int? Quality, bool? AllowTwoSided);
+public sealed record PrinterUpdate(string Name, bool? Shared, string? Media, int? Copies, string? ColorMode, string? Sides, int? Quality, bool? AllowTwoSided,
+    string? DisplayName = null, string? Location = null);
+
+public sealed record SaveFolderUpdate(bool? Enabled, string? Folder, string? DisplayName);
 
 public sealed record AdminEndpoint(int Port, string Token);
 
@@ -85,4 +104,5 @@ public sealed record AdminEndpoint(int Port, string Token);
 [JsonSerializable(typeof(SharingRequest))]
 [JsonSerializable(typeof(PrinterUpdate))]
 [JsonSerializable(typeof(AdminEndpoint))]
+[JsonSerializable(typeof(SaveFolderUpdate))]
 internal sealed partial class PrintlyJson : JsonSerializerContext;

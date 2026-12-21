@@ -421,7 +421,7 @@ public static class AirPrintTxt
             "txtvers=1",
             "qtotal=1",
             "rp=" + resourcePath,
-            "ty=" + Clip(printer.Name),
+            "ty=" + Clip(printer.Title),
             "adminurl=" + $"http://{hostName}:{port.ToString(CultureInfo.InvariantCulture)}/",
             "note=" + Clip(printer.Location),
             "priority=0",

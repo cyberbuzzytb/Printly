@@ -7,7 +7,11 @@ using Printly.Service;
 // window for troubleshooting: PrintlyService.exe --console
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { Args = args, ContentRootPath = AppContext.BaseDirectory });
 builder.Services.AddWindowsService(options => options.ServiceName = "Printly");
-builder.Services.AddPrintly(new AppPaths(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Printly")), new WindowsPlatform());
+builder.Services.AddPrintly(new AppPaths(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Printly"))
+{
+    // C:\Users\Public\Documents\Printly: visible to every user, and writable by services.
+    DefaultSaveFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments), "Printly"),
+}, new WindowsPlatform());
 builder.Services.Configure<HostOptions>(options =>
 {
     options.ShutdownTimeout = TimeSpan.FromSeconds(15);

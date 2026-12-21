@@ -76,6 +76,10 @@ public partial class SetupWindow : Window
         Directory.CreateDirectory(Data);
         // The service runs as LOCAL SERVICE (not SYSTEM) to limit what a malicious document could reach.
         Run("icacls.exe", $"\"{Data}\" /grant *S-1-5-19:(OI)(CI)M /T /Q");
+        // Default folder of the "Save as PDF" printer: the service writes, signed-in users (S-1-5-32-545) open and tidy it.
+        string saved = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments), "Printly");
+        Directory.CreateDirectory(saved);
+        Run("icacls.exe", $"\"{saved}\" /grant *S-1-5-19:(OI)(CI)M *S-1-5-32-545:(OI)(CI)M /Q");
         MigrateLegacySettings();
 
         status("Registering the Printly service…");

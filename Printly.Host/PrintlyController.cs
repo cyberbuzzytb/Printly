@@ -25,15 +25,22 @@ public sealed class PrintlyController : BackgroundService
     private string? error;
     private string? warning;
     private readonly SemaphoreSlim refreshSignal = new(0);
+    private readonly AppPaths paths;
+    private readonly JobHistory history;
+
+    /// <summary>Internal queue name of the built-in "Save as PDF" printer. Real queues can't use it (it routes to the folder).</summary>
+    public const string SaveFolderQueue = "Printly Save as PDF";
 
     public string HostName { get; } = MdnsResponder.LocalHostName(Environment.MachineName);
 
     public PrintlyController(AppPaths paths, IPrinterPlatform platform)
     {
+        this.paths = paths;
         this.platform = SimulatedPlatform.Requested ? new SimulatedPlatform(platform.IppPorts) : platform;
         store = new SettingsStore(paths.Data);
         log = new ProtocolLog(paths.Data);
         spool = Path.Combine(paths.Data, "spool");
+        history = new JobHistory(paths.Data);
         settings = store.Load();
         CleanSpool();
     }
@@ -107,8 +114,9 @@ public sealed class PrintlyController : BackgroundService
             {
                 Name = printer.Name,
                 MakeAndModel = printer.Driver,
-                Location = printer.Location,
+                Location = saved.Location ?? printer.Location,
                 IsColor = printer.IsColor,
+                DisplayName = saved.DisplayName,
                 IsDuplex = printer.IsDuplex && saved.AllowTwoSided,
                 SupportedMedia = media,
                 DefaultMedia = saved.Media is not null && media.Contains(saved.Media) ? saved.Media : printer.DefaultMedia,
@@ -117,6 +125,21 @@ public sealed class PrintlyController : BackgroundService
                 DefaultSides = saved.Sides ?? "one-sided",
                 DefaultQuality = saved.Quality is >= 3 and <= 5 ? saved.Quality : 4,
                 StatusMessage = printer.Status,
+            });
+        }
+        if (settings.SaveFolder.Enabled && !localPrinters.Any(p => p.Name == SaveFolderQueue))
+        {
+            list.Add(new SharedPrinter
+            {
+                Name = SaveFolderQueue,
+                DisplayName = settings.SaveFolder.DisplayName,
+                MakeAndModel = "Printly Save as PDF",
+                Location = SaveFolderPath,
+                IsColor = true,
+                IsDuplex = false,
+                DefaultMedia = MediaCatalog.FallbackPwg,
+                DefaultQuality = 5,
+                StatusMessage = "Ready",
             });
         }
         // Capability changes matter to phones; Windows status text alone does not need a restart.
@@ -133,7 +156,8 @@ public sealed class PrintlyController : BackgroundService
 
     private Task StartServerAsync()
     {
-        IPrintSink sink = platform.CreateSink(name => localPrinters.FirstOrDefault(p => p.Name == name), spool, Log);
+        IPrintSink queues = platform.CreateSink(name => localPrinters.FirstOrDefault(p => p.Name == name), spool, Log);
+        IPrintSink sink = new RoutingSink(queues, new FolderPrintSink(() => SaveFolderPath, Log));
         var candidate = new PrintlyServer(() => shared, sink, HostName, Log);
         candidate.Printer.Jobs.Changed += OnJobChanged;
         candidate.BonjourFaulted += ex => { error = "Bonjour advertising stopped: " + ex.Message; };
@@ -163,6 +187,49 @@ public sealed class PrintlyController : BackgroundService
         Log("SHARING off");
     }
 
+    private string Title(string queue) => shared.FirstOrDefault(p => p.Name == queue)?.Title ?? queue;
+
+    public string HistoryCsv() => history.ReadCsv();
+    public void ClearHistory() { history.Clear(); Log("HISTORY cleared"); }
+
+    /// <summary>A plain-text report for bug reports. Contains no documents, tokens or job names.</summary>
+    public async Task<string> DiagnosticsAsync()
+    {
+        var state = await GetStateAsync();
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"Printly {state.Version} on {System.Runtime.InteropServices.RuntimeInformation.OSDescription} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture}), platform {platform.Name}");
+        sb.AppendLine($"Host {state.Host}, sharing {(state.SharingEnabled ? "on" : "off")}, running {state.Running}, IPP port {state.Port}");
+        if (state.Error is not null) sb.AppendLine("Error: " + state.Error);
+        if (state.Warning is not null) sb.AppendLine("Warning: " + state.Warning);
+        sb.AppendLine("Printers:");
+        foreach (var p in state.Printers)
+            sb.AppendLine($"  - {p.Name} | shared={p.Shared} | {p.Status} | color={p.IsColor} duplex={p.IsDuplex} twoSidedOffered={p.AllowTwoSided} virtual={p.IsVirtual} | paper={p.MediaChoices.Count} default={p.Media} | {p.Path}");
+        sb.AppendLine($"Save as PDF: enabled={state.SaveFolder.Enabled} folder={state.SaveFolder.Folder} | {state.SaveFolder.Path}");
+        sb.AppendLine("Network adapters:");
+        try
+        {
+            foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up || nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
+                var ips = nic.GetIPProperties().UnicastAddresses.Where(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).Select(a => a.Address.ToString());
+                sb.AppendLine($"  - {nic.Name} ({nic.NetworkInterfaceType}, multicast={nic.SupportsMulticast}): {string.Join(", ", ips)}");
+            }
+        }
+        catch (Exception ex) { sb.AppendLine("  (could not list: " + ex.Message + ")"); }
+        sb.AppendLine("Recent problems in the log:");
+        foreach (string line in log.Tail(400).Where(l => l.Contains("ERROR", StringComparison.Ordinal) || l.Contains("FAULT", StringComparison.Ordinal) || l.Contains("FAILED", StringComparison.OrdinalIgnoreCase)).TakeLast(25))
+            sb.AppendLine("  " + line);
+        return sb.ToString();
+    }
+
+    private string SaveFolderPath => string.IsNullOrWhiteSpace(settings.SaveFolder.Folder) ? paths.DefaultSaveFolder : settings.SaveFolder.Folder;
+
+    private sealed class RoutingSink(IPrintSink queues, IPrintSink folder) : IPrintSink
+    {
+        public Task PrintAsync(PrintJobRequest job, CancellationToken token) =>
+            (job.PrinterName == SaveFolderQueue ? folder : queues).PrintAsync(job, token);
+    }
+
     private void OnJobChanged(JobEvent e)
     {
         var view = new JobView(e.Job.Id, e.Job.PrinterName, e.Job.Name, e.Job.UserName, e.Summary, e.Job.Message, DateTimeOffset.Now);
@@ -174,6 +241,7 @@ public sealed class PrintlyController : BackgroundService
             while (recentJobs.Count > 50) recentJobs.RemoveLast();
         }
         Log($"JOB {e.Job.Id} printer={e.Job.PrinterName} state={e.Job.State} {e.Summary}");
+        if (JobState.IsTerminal(e.Job.State)) history.Append(view, Title(e.Job.PrinterName));
     }
 
     // ---- Operations used by the settings page and tray ----
@@ -191,13 +259,89 @@ public sealed class PrintlyController : BackgroundService
                     .Select(m => new MediaChoice(m, MediaCatalog.Find(m)?.Label ?? m)).ToList();
                 string route = routes.FirstOrDefault(r => r.Value.Name == p.Name).Key is { } key ? "/" + PrinterRoutes.Prefix + key : "";
                 return new PrinterView(p.Name, p.Driver, p.Location, p.Status, p.IsColor, p.IsDuplex, p.IsVirtual, p.IsConnection, s.Shared,
-                    s.Media ?? p.DefaultMedia, choices, s.Copies, s.ColorMode ?? (p.IsColor ? "color" : "monochrome"), p.IsDuplex && s.AllowTwoSided ? s.Sides ?? "one-sided" : "one-sided", s.Quality, route, s.AllowTwoSided);
+                    s.Media ?? p.DefaultMedia, choices, s.Copies, s.ColorMode ?? (p.IsColor ? "color" : "monochrome"), p.IsDuplex && s.AllowTwoSided ? s.Sides ?? "one-sided" : "one-sided", s.Quality, route, s.AllowTwoSided,
+                    s.DisplayName, s.Location, InstanceName(p.Name, s.DisplayName));
             }).ToList();
             JobView[] jobs; lock (recentJobs) jobs = recentJobs.ToArray();
             return new StateView(typeof(PrintlyController).Assembly.GetName().Version?.ToString(3) ?? "", settings.SharingEnabled, server is not null,
-                HostName, server?.Port ?? 0, error, warning, printers, jobs);
+                HostName, server?.Port ?? 0, error, warning, printers, jobs, SaveFolderState(routes));
         }
         finally { gate.Release(); }
+    }
+
+    private string InstanceName(string queue, string? displayName) =>
+        string.IsNullOrWhiteSpace(displayName) ? queue + " @ " + HostName.Replace(".local", "", StringComparison.OrdinalIgnoreCase) : displayName.Trim();
+
+    private SaveFolderView SaveFolderState(IReadOnlyDictionary<string, SharedPrinter> routes)
+    {
+        var f = settings.SaveFolder;
+        string route = routes.FirstOrDefault(r => r.Value.Name == SaveFolderQueue).Key is { } key ? "/" + PrinterRoutes.Prefix + key : "";
+        return new SaveFolderView(f.Enabled, SaveFolderPath, paths.DefaultSaveFolder, f.DisplayName, InstanceName(SaveFolderQueue, f.DisplayName), route);
+    }
+
+    /// <summary>Validates a name typed on the settings page. Returns an error message or null.</summary>
+    private string? CheckDisplayName(string queue, string name)
+    {
+        if (name.Length > 60) return "Names can be at most 60 characters.";
+        if (name.Any(char.IsControl) || name.Contains('.') ) return "Names can't contain dots or control characters.";
+        bool taken = settings.Printers.Any(p => p.Name != queue && p.Shared && InstanceName(p.Name, p.DisplayName).Equals(name, StringComparison.OrdinalIgnoreCase))
+            || queue != SaveFolderQueue && settings.SaveFolder.Enabled && InstanceName(SaveFolderQueue, settings.SaveFolder.DisplayName).Equals(name, StringComparison.OrdinalIgnoreCase);
+        return taken ? "Another shared printer already uses that name." : null;
+    }
+
+    public async Task<string?> UpdateSaveFolderAsync(SaveFolderUpdate update)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            var f = settings.SaveFolder;
+            if (update.DisplayName is { } name)
+            {
+                name = name.Trim();
+                if (name.Length > 0 && CheckDisplayName(SaveFolderQueue, name) is { } problem) return problem;
+                f.DisplayName = name.Length == 0 ? null : name;
+            }
+            if (update.Folder is { } folder)
+            {
+                folder = folder.Trim().Trim('"');
+                if (folder.Length == 0) f.Folder = null;
+                else
+                {
+                    if (!Path.IsPathFullyQualified(folder)) return "Enter a full folder path, for example " + paths.DefaultSaveFolder + ".";
+                    if (WriteProblem(folder) is { } problem) return problem;
+                    f.Folder = folder;
+                }
+            }
+            if (update.Enabled is bool on)
+            {
+                if (on && WriteProblem(SaveFolderPath) is { } problem) return problem;
+                f.Enabled = on;
+            }
+            store.Save(settings);
+            Log($"SETTINGS save-folder enabled={f.Enabled} folder={SaveFolderPath} name={f.DisplayName}");
+            await ApplyAsync();
+            return null;
+        }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>Checks that the service account can create files in the folder, so jobs don't fail later.</summary>
+    private static string? WriteProblem(string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            string probe = Path.Combine(folder, ".printly-write-test-" + Guid.NewGuid().ToString("N"));
+            File.WriteAllBytes(probe, []);
+            File.Delete(probe);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            return OperatingSystem.IsWindows()
+                ? $"Printly can't write to that folder. Folders inside a user profile (like OneDrive) need permission for the Printly service: run  icacls \"{folder}\" /grant \"*S-1-5-19:(OI)(CI)M\"  as administrator, or pick a folder under C:\\Users\\Public."
+                : $"Printly can't write to that folder ({ex.GetType().Name.Replace("Exception", "")}). Check that it exists and that the printly service user can write to it.";
+        }
     }
 
     public async Task SetSharingAsync(bool enabled)
@@ -232,9 +376,21 @@ public sealed class PrintlyController : BackgroundService
             if (update.ColorMode is { } color) { if (color is not ("color" or "monochrome") || color == "color" && !printer.IsColor) return "That color mode is not available."; saved.ColorMode = color; }
             if (update.Sides is { } sides) { if (sides is not ("one-sided" or "two-sided-long-edge" or "two-sided-short-edge") || sides != "one-sided" && !(printer.IsDuplex && saved.AllowTwoSided)) return "Two-sided printing is not available."; saved.Sides = sides; }
             if (update.AllowTwoSided is bool twoSided) { saved.AllowTwoSided = twoSided; if (!twoSided) saved.Sides = "one-sided"; }
+            if (update.DisplayName is { } display)
+            {
+                display = display.Trim();
+                if (display.Length > 0 && CheckDisplayName(printer.Name, display) is { } problem) return problem;
+                saved.DisplayName = display.Length == 0 ? null : display;
+            }
+            if (update.Location is { } location)
+            {
+                location = location.Trim();
+                if (location.Length > 100 || location.Any(char.IsControl)) return "Location can be at most 100 characters.";
+                saved.Location = location.Length == 0 ? null : location;
+            }
             if (update.Quality is int quality) { if (quality is < 3 or > 5) return "Quality must be draft, normal or high."; saved.Quality = quality; }
             store.Save(settings);
-            Log($"SETTINGS printer={printer.Name} shared={saved.Shared} twoSided={saved.AllowTwoSided} media={saved.Media} copies={saved.Copies} color={saved.ColorMode} sides={saved.Sides} quality={saved.Quality}");
+            Log($"SETTINGS printer={printer.Name} name={saved.DisplayName} location={saved.Location} shared={saved.Shared} twoSided={saved.AllowTwoSided} media={saved.Media} copies={saved.Copies} color={saved.ColorMode} sides={saved.Sides} quality={saved.Quality}");
             await ApplyAsync();
             return null;
         }

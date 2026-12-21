@@ -47,10 +47,14 @@ public sealed class PrintlyServer : IAsyncDisposable
     {
         var routes = PrinterRoutes.Build(printers());
         return routes.Select(r => new ServiceAdvertisement(
-            r.Value.Name + " @ " + HostName.Replace(".local", "", StringComparison.OrdinalIgnoreCase),
+            InstanceName(r.Value),
             Port,
             AirPrintTxt.Build(r.Value, PrinterRoutes.Prefix + r.Key, HostName, Port))).ToList();
     }
+
+    /// <summary>"Queue @ HOST" by default, so two PCs sharing the same model stay distinct; a custom name is used as typed.</summary>
+    public string InstanceName(SharedPrinter printer) =>
+        string.IsNullOrWhiteSpace(printer.DisplayName) ? printer.Name + " @ " + HostName.Replace(".local", "", StringComparison.OrdinalIgnoreCase) : printer.DisplayName.Trim();
 
     public async ValueTask DisposeAsync()
     {
@@ -68,6 +72,25 @@ public sealed class ProtocolLog(string directory)
 {
     private readonly object gate = new();
     private readonly string path = Path.Combine(directory, "protocol.log");
+
+    /// <summary>The last lines of the log (current file only).</summary>
+    public IReadOnlyList<string> Tail(int lines)
+    {
+        try
+        {
+            lock (gate)
+            {
+                if (!File.Exists(path)) return [];
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                stream.Seek(Math.Max(0, stream.Length - 256 * 1024), SeekOrigin.Begin);
+                using var reader = new StreamReader(stream);
+                var all = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                return all.Skip(Math.Max(0, all.Length - lines)).Select(l => l.TrimEnd('\r')).ToArray();
+            }
+        }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
+    }
 
     public void Write(string message)
     {

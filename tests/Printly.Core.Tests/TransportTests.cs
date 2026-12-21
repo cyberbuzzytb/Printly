@@ -233,7 +233,7 @@ public class MdnsTests
 
 public class UrfTests
 {
-    private static byte[] Page(byte bpp, int width, int height, byte[] rows)
+    internal static byte[] Page(byte bpp, int width, int height, byte[] rows)
     {
         var s = new MemoryStream();
         var header = new byte[32];
@@ -245,7 +245,7 @@ public class UrfTests
         return s.ToArray();
     }
 
-    private static byte[] Document(params byte[][] pages)
+    internal static byte[] Document(params byte[][] pages)
     {
         var s = new MemoryStream();
         s.Write("UNIRAST\0"u8); s.Write([0, 0, 0, (byte)pages.Length]);

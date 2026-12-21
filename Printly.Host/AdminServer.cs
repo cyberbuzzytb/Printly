@@ -111,9 +111,20 @@ public sealed class AdminServer(PrintlyController controller, AppPaths paths) : 
                     var update = JsonSerializer.Deserialize(body, PrintlyJson.Default.PrinterUpdate) ?? throw new JsonException();
                     string? problem = await controller.UpdatePrinterAsync(update);
                     return problem is null ? (204, "text/plain", []) : Text(400, problem);
+                case ("POST", "/api/save-folder"):
+                    var folder = JsonSerializer.Deserialize(body, PrintlyJson.Default.SaveFolderUpdate) ?? throw new JsonException();
+                    string? folderProblem = await controller.UpdateSaveFolderAsync(folder);
+                    return folderProblem is null ? (204, "text/plain", []) : Text(400, folderProblem);
                 case ("POST", "/api/refresh"):
                     controller.RequestRefresh();
                     return (204, "text/plain", []);
+                case ("GET", "/api/history.csv"):
+                    return (200, "text/csv; charset=utf-8", Encoding.UTF8.GetBytes(controller.HistoryCsv()));
+                case ("POST", "/api/history/clear"):
+                    controller.ClearHistory();
+                    return (204, "text/plain", []);
+                case ("GET", "/api/diagnostics"):
+                    return Text(200, await controller.DiagnosticsAsync());
                 case ("GET", "/api/log"):
                     return Text(200, TailLog(300));
                 default:

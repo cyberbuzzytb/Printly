@@ -10,7 +10,7 @@ namespace Printly.Tray;
 internal static unsafe class Program
 {
     private const uint TrayMessage = WM_APP + 1, StateReady = WM_APP + 2;
-    private const int CmdSettings = 1, CmdStart = 2, CmdStop = 3, CmdRefresh = 4, CmdLogs = 5, CmdStartService = 6, CmdExit = 7, CmdPrinterBase = 100;
+    private const int CmdSettings = 1, CmdStart = 2, CmdStop = 3, CmdRefresh = 4, CmdLogs = 5, CmdStartService = 6, CmdExit = 7, CmdSaved = 8, CmdPrinterBase = 100, CmdQueueBase = 300;
     private static readonly string DataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Printly");
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(3) };
     private static nint window, icon;
@@ -152,6 +152,11 @@ internal static unsafe class Program
                 }
                 if (fresh.Printers.Count == 0) AppendMenu(printers, MF_STRING | MF_GRAYED, 0, "No printers found");
                 AppendMenu(menu, MF_POPUP, printers, "Shared printers");
+                nint queues = CreatePopupMenu();
+                for (int i = 0; i < menuPrinters.Count; i++) AppendMenu(queues, MF_STRING, CmdQueueBase + i, Escape(menuPrinters[i]));
+                if (menuPrinters.Count == 0) AppendMenu(queues, MF_STRING | MF_GRAYED, 0, "No printers found");
+                AppendMenu(menu, MF_POPUP, queues, "Open print queue");
+                if (fresh.SaveFolder is { Length: > 0 }) AppendMenu(menu, MF_STRING, CmdSaved, "Open saved PDFs");
                 AppendMenu(menu, MF_STRING, CmdRefresh, "Refresh printers");
             }
             AppendMenu(menu, MF_STRING, CmdLogs, "Open log folder");
@@ -179,7 +184,16 @@ internal static unsafe class Program
             case CmdLogs: ShellExecute(0, "open", DataDirectory, null, null, SW_SHOWNORMAL); break;
             case CmdStartService: ShellExecute(0, "runas", Path.Combine(Environment.SystemDirectory, "sc.exe"), "start Printly", null, 0); break;
             case CmdExit: RemoveIcon(); PostQuitMessage(0); break;
-            case >= CmdPrinterBase when command - CmdPrinterBase < menuPrinters.Count:
+            case CmdSaved when state?.SaveFolder is { Length: > 0 } folder:
+                Directory.CreateDirectory(folder);
+                ShellExecute(0, "open", folder, null, null, SW_SHOWNORMAL);
+                break;
+            case >= CmdQueueBase when command - CmdQueueBase < menuPrinters.Count:
+                // The standard Windows queue window: see, pause or cancel jobs for this printer.
+                ShellExecute(0, "open", Path.Combine(Environment.SystemDirectory, "rundll32.exe"),
+                    "printui.dll,PrintUIEntry /o /n \"" + menuPrinters[command - CmdQueueBase].Replace("\"", "", StringComparison.Ordinal) + "\"", null, SW_SHOWNORMAL);
+                break;
+            case >= CmdPrinterBase and < CmdQueueBase when command - CmdPrinterBase < menuPrinters.Count:
                 string name = menuPrinters[command - CmdPrinterBase];
                 bool shared = state?.Printers.FirstOrDefault(p => p.Name == name)?.Shared ?? false;
                 Post("/api/printer", JsonSerializer.Serialize(new PrinterToggle(name, !shared), TrayJson.Default.PrinterToggle));
@@ -264,7 +278,7 @@ internal sealed partial class TrayJson : System.Text.Json.Serialization.JsonSeri
 internal sealed record TrayPrinter(string Name, bool Shared);
 internal sealed record TrayJob(string Key, string Name, string Printer, string State);
 
-internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Running, string? Error, IReadOnlyList<TrayPrinter> Printers, IReadOnlyList<TrayJob> Jobs)
+internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Running, string? Error, IReadOnlyList<TrayPrinter> Printers, IReadOnlyList<TrayJob> Jobs, string? SaveFolder = null)
 {
     public static ServiceState Unreachable { get; } = new(false, false, false, null, [], []);
 
@@ -276,5 +290,6 @@ internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Ru
         root.GetProperty("printers").EnumerateArray().Select(p => new TrayPrinter(p.GetProperty("name").GetString() ?? "", p.GetProperty("shared").GetBoolean())).ToList(),
         root.GetProperty("jobs").EnumerateArray().Select(j => new TrayJob(
             j.GetProperty("printer").GetString() + "#" + j.GetProperty("id").GetInt32(),
-            j.GetProperty("name").GetString() ?? "", j.GetProperty("printer").GetString() ?? "", j.GetProperty("state").GetString() ?? "")).ToList());
+            j.GetProperty("name").GetString() ?? "", j.GetProperty("printer").GetString() ?? "", j.GetProperty("state").GetString() ?? "")).ToList(),
+        root.TryGetProperty("saveFolder", out var f) && f.ValueKind == JsonValueKind.Object && f.GetProperty("enabled").GetBoolean() ? f.GetProperty("folder").GetString() : null);
 }

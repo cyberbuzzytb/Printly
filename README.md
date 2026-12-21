@@ -4,7 +4,7 @@ Free, open-source AirPrint for Windows. Share Windows printers with iPhone and i
 
 ## Install
 
-Download **Printly-0.3.0-Setup.exe** from this repository's Releases and run it. Windows asks for administrator permission once, because Printly now installs as a background **Windows service**:
+Download the latest **Printly-<version>-Setup.exe** from this repository's Releases and run it. Windows asks for administrator permission once, because Printly now installs as a background **Windows service**:
 
 - Sharing starts when the PC boots, before anyone signs in, and the service restarts itself if it ever stops unexpectedly.
 - The service runs as the low-privilege `LOCAL SERVICE` account and is installed in `C:\Program Files\Printly`.
@@ -15,13 +15,15 @@ Keep the PC awake and on the same network as your iPhone or iPad, then open the 
 
 ## Tray icon and settings
 
-The small Printly icon in the notification area gives quick controls: **Open settings**, **Start/Stop sharing**, a **Shared printers** list with on/off toggles, **Refresh printers**, **Open log folder**, and **Exit** (closing the icon does not stop sharing). It shows a notification when a job prints or fails.
+The small Printly icon in the notification area gives quick controls: **Open settings**, **Start/Stop sharing**, a **Shared printers** list with on/off toggles, **Open print queue** (the Windows queue window for a printer), **Open saved PDFs**, **Refresh printers**, **Open log folder**, and **Exit** (closing the icon does not stop sharing). It shows a notification when a job prints or fails.
 
 **Open settings** opens a page in your browser at `http://127.0.0.1:8639`. It is only reachable from this PC and needs the tray's one-time link. There you can:
 
 - turn sharing and individual printers on or off;
 - set per-printer defaults for paper size, color, one/two-sided, quality and copies (choices made on the phone always win);
-- see recent jobs and the protocol log.
+- rename a printer and set its location as phones see them (for example "Kitchen printer"); renaming never breaks phones that already added it;
+- turn on **Save as PDF**, a printer that saves what you print from your phone into a folder on this PC (default `C:\Users\Public\Documents\Printly`; pick a OneDrive, Dropbox or Google Drive folder to sync it);
+- see recent jobs, download the print history as CSV, copy a diagnostics report for bug reports, and read the protocol log.
 
 Paper sizes, color and duplex options reflect what the Windows driver reports. Settings live in `%ProgramData%\Printly\settings.json`; Windows printer defaults are not modified.
 
@@ -31,9 +33,9 @@ Bonjour/mDNS advertises `_ipp._tcp` with the AirPrint `_universal` subtype on ev
 
 Accepted documents: PDF, Apple Raster (URF), JPEG and PNG. The phone gets an answer immediately and the job prints in the background, one job at a time per printer, so slow printers no longer cause iOS to resend jobs. Printing uses the Windows GDI path: PDF pages are drawn as vectors by PDFium, photos by GDI+ (with EXIF rotation), and Apple Raster pages as images. Content already shaped like the paper is placed at true size; anything else is scaled to fit. The installed printer driver does the device-specific work.
 
-Printly advertises the queue as ready; the settings page shows the real Windows status. A completed job means Windows accepted it, not that paper physically came out. Limits: 256 MB per upload and 500 pages per PDF.
+Page ranges chosen on the phone are honoured for PDFs. Printer problems Windows reports (out of paper, paper jam, door open, ink low) are shown on the phone as warnings, while the queue stays ready so jobs can wait in Windows until the printer is fixed. A completed job means Windows accepted it, not that paper physically came out. Limits: 256 MB per upload and 500 pages per PDF.
 
-Diagnostics go to `%ProgramData%\Printly\protocol.log` (rotated at 2 MB). Document contents are never logged. There is no telemetry.
+Diagnostics go to `%ProgramData%\Printly\protocol.log` (rotated at 2 MB) and the print history to `history.csv` next to it (time, printer, document name, sender and result; rotated at 5 MB, clearable from settings). Document contents are never logged. There is no telemetry.
 
 ## Linux
 

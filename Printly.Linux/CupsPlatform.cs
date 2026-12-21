@@ -108,11 +108,12 @@ internal sealed class CupsPlatform : IPrinterPlatform
                 .Add("print-scaling", Str(IppTag.Keyword, job.Options.Scaling is "auto-fit" ? "auto" : job.Options.Scaling));
             if (printer.Media.Contains(job.Options.Media)) attrs.Add("media", Str(IppTag.Keyword, job.Options.Media));
             if (job.Options.Orientation is int orientation) attrs.Add("orientation-requested", Int(orientation, IppTag.Enum));
+            if (job.Format == "application/pdf" && job.Options.PageRanges is { Count: > 0 } pages) attrs.Add(new IppAttribute("page-ranges", pages.Select(r => IppValue.Range(r.First, r.Last)).ToList()));
 
             var response = await cups.SendAsync("/printers/" + Uri.EscapeDataString(printer.Name), request, document, token);
             if (response.Code >= 0x0400)
                 throw new InvalidOperationException($"CUPS refused the job: {response.String("status-message") ?? "status 0x" + response.Code.ToString("X4")}");
-            log($"PRINTED job={job.JobId} printer={printer.Name} cups-job={response.Int("job-id")} format={format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} copies={job.Options.Copies}");
+            log($"PRINTED job={job.JobId} printer={printer.Name} cups-job={response.Int("job-id")} format={format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} copies={job.Options.Copies} pages={PageRange.Describe(job.Options.PageRanges)}");
         }
     }
 }

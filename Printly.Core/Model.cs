@@ -35,7 +35,11 @@ public static class MediaCatalog
 /// <summary>The protocol-facing description of one shared printer queue.</summary>
 public sealed record SharedPrinter
 {
+    /// <summary>The operating system's queue name. Used for routing and job submission; never changes for a queue.</summary>
     public required string Name { get; init; }
+    /// <summary>What phones see. Defaults to the queue name; the owner can rename it on the settings page.</summary>
+    public string? DisplayName { get; init; }
+    public string Title => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
     public string MakeAndModel { get; init; } = "Windows printer";
     public string Location { get; init; } = "";
     public bool IsColor { get; init; }
@@ -73,7 +77,20 @@ public sealed record PrintOptions(
     string Media = MediaCatalog.FallbackPwg,
     int? Orientation = null,
     int Quality = 4,
-    string Scaling = "auto");
+    string Scaling = "auto",
+    IReadOnlyList<PageRange>? PageRanges = null);
+
+/// <summary>An inclusive, 1-based page range from the IPP page-ranges attribute.</summary>
+public readonly record struct PageRange(int First, int Last)
+{
+    public bool Contains(int page) => page >= First && page <= Last;
+
+    /// <summary>True when the 1-based page should be printed under the given ranges (null means all pages).</summary>
+    public static bool Includes(IReadOnlyList<PageRange>? ranges, int page) => ranges is null || ranges.Count == 0 || ranges.Any(r => r.Contains(page));
+
+    public static string Describe(IReadOnlyList<PageRange>? ranges) =>
+        ranges is null || ranges.Count == 0 ? "all" : string.Join(",", ranges.Select(r => r.First == r.Last ? r.First.ToString() : $"{r.First}-{r.Last}"));
+}
 
 public sealed record PrintJobRequest(int JobId, string PrinterName, string JobName, string UserName, string Format, byte[] Document, PrintOptions Options);
 

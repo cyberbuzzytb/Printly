@@ -14,10 +14,10 @@ public sealed record IppRequestContext(string ResourcePath, string HostHeader, s
 public sealed class IppPrinterService
 {
     public static readonly string[] DocumentFormats = ["application/pdf", "image/urf", "image/jpeg", "image/png"];
-    public static readonly string[] UrfCapabilitiesBase = ["W8", "CP1", "IS1", "OB10", "PQ3-4-5", "MT1-2-3-4-5-6", "DM3"];
+    public static readonly string[] UrfCapabilitiesBase = ["W8", "CP1", "IS1", "OB10", "PQ3-4-5", "MT1-2-3-4-5-6", "DM1"];
     private static readonly int[] Operations = [IppOperation.PrintJob, IppOperation.ValidateJob, IppOperation.CreateJob, IppOperation.SendDocument,
         IppOperation.CancelJob, IppOperation.GetJobAttributes, IppOperation.GetJobs, IppOperation.GetPrinterAttributes];
-    private static readonly string[] JobTemplate = ["copies", "media", "media-col", "orientation-requested", "print-color-mode", "print-quality", "print-scaling", "sides"];
+    private static readonly string[] JobTemplate = ["copies", "media", "media-col", "orientation-requested", "page-ranges", "print-color-mode", "print-quality", "print-scaling", "sides"];
     private static readonly HashSet<string> PrinterDescriptionGroupNames = ["all", "printer-description", "job-template"];
     private static readonly HashSet<string> JobDescriptionGroupNames = ["all", "job-description", "job-template"];
 
@@ -299,8 +299,20 @@ public sealed class IppPrinterService
         string scaling = "auto";
         if (Job("print-scaling") is { } ps) { string v = ps.String ?? ""; if (v is "auto" or "auto-fit" or "fill" or "fit" or "none") scaling = v; else Unsupported(ps); }
 
+        List<PageRange>? ranges = null;
+        if (Job("page-ranges") is { } pr)
+        {
+            var parsed = pr.Values.Select(v => v.AsRange()).ToList();
+            if (parsed.Count is > 0 and <= 100 && parsed.All(r => r is { Lower: >= 1 } x && x.Upper >= x.Lower))
+            {
+                ranges = parsed.Select(r => new PageRange(r!.Value.Lower, r.Value.Upper)).OrderBy(r => r.First).ToList();
+                if (ranges.Count == 1 && ranges[0].First == 1 && ranges[0].Last == int.MaxValue) ranges = null;
+            }
+            else Unsupported(pr);
+        }
+
         substituted = changed;
-        return new PrintOptions(copies, sides, color, media, orientation, quality, scaling);
+        return new PrintOptions(copies, sides, color, media, orientation, quality, scaling, ranges);
     }
 
     private static void UnsupportedValue(IppMessage response, string name, IppValue value) => response.Group(IppTag.UnsupportedGroup).Add(name, value);
@@ -362,6 +374,8 @@ public sealed class IppPrinterService
         if (W("sides")) group.Add("sides", Str(IppTag.Keyword, job.Options.Sides));
         if (W("print-color-mode")) group.Add("print-color-mode", Str(IppTag.Keyword, job.Options.ColorMode));
         if (W("print-quality")) group.Add("print-quality", Int(job.Options.Quality, IppTag.Enum));
+        if (W("page-ranges") && job.Options.PageRanges is { Count: > 0 } pages)
+            group.Add(new IppAttribute("page-ranges", pages.Select(r => Range(r.First, r.Last)).ToList()));
         if (W("job-impressions-completed")) group.Add("job-impressions-completed", Int(0));
         if (W("number-of-documents")) group.Add("number-of-documents", Int(job.AwaitingDocument ? 0 : 1));
     }
@@ -377,15 +391,15 @@ public sealed class IppPrinterService
             Make("printer-uri-supported", Str(IppTag.Uri, uri)),
             Make("uri-security-supported", Str(IppTag.Keyword, "none")),
             Make("uri-authentication-supported", Str(IppTag.Keyword, "none")),
-            Make("printer-name", Str(IppTag.Name, Truncate(printer.Name, 127))),
-            Make("printer-info", Str(IppTag.Text, Truncate(printer.Name + " via Printly", 127))),
+            Make("printer-name", Str(IppTag.Name, Truncate(printer.Title, 127))),
+            Make("printer-info", Str(IppTag.Text, Truncate(printer.Title, 127))),
             Make("printer-location", Str(IppTag.Text, printer.Location)),
             Make("printer-make-and-model", Str(IppTag.Text, Truncate(printer.MakeAndModel, 127))),
             Make("printer-more-info", Str(IppTag.Uri, $"http://{h}:{Port}/")),
             Make("printer-uuid", Str(IppTag.Uri, "urn:uuid:" + printer.StableId(HostName).ToString("D"))),
-            Make("printer-device-id", Str(IppTag.Text, $"MFG:Printly;MDL:{DeviceIdSafe(printer.Name)};CMD:PDF,URF,JPEG,PNG;CLS:PRINTER;")),
+            Make("printer-device-id", Str(IppTag.Text, $"MFG:Printly;MDL:{DeviceIdSafe(printer.Title)};CMD:PDF,URF,JPEG,PNG;CLS:PRINTER;")),
             Make("printer-state", Int(3, IppTag.Enum)),
-            Make("printer-state-reasons", Str(IppTag.Keyword, "none")),
+            Make("printer-state-reasons", StateReasons(printer.StatusMessage).Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("printer-state-message", Str(IppTag.Text, Truncate(printer.StatusMessage, 255))),
             Make("printer-is-accepting-jobs", Bool(true)),
             Make("printer-up-time", Int(UpTime)),
@@ -418,6 +432,7 @@ public sealed class IppPrinterService
             Make("sides-supported", (printer.IsDuplex ? new[] { "one-sided", "two-sided-long-edge", "two-sided-short-edge" } : ["one-sided"]).Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("orientation-requested-default", Int(3, IppTag.Enum)),
             Make("orientation-requested-supported", Int(3, IppTag.Enum), Int(4, IppTag.Enum), Int(5, IppTag.Enum), Int(6, IppTag.Enum)),
+            Make("page-ranges-supported", Bool(true)),
             Make("print-scaling-default", Str(IppTag.Keyword, "auto")),
             Make("print-scaling-supported", new[] { "auto", "auto-fit", "fill", "fit", "none" }.Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("media-default", Str(IppTag.Keyword, printer.EffectiveDefaultMedia)),
@@ -471,6 +486,21 @@ public sealed class IppPrinterService
         list.AddRange(UrfCapabilitiesBase);
         return list;
     }
+
+    /// <summary>
+    /// Maps the platform's status text to IPP reasons. Always reported as warnings with the printer idle, so phones
+    /// show the problem but can still send (the job waits in the OS queue until the printer is fixed).
+    /// </summary>
+    public static IReadOnlyList<string> StateReasons(string status) => status switch
+    {
+        "Out of paper" => ["media-empty-warning"],
+        "Paper jam" => ["media-jam-warning"],
+        "Door open" => ["door-open-warning"],
+        "Out of ink or toner" => ["marker-supply-empty-warning"],
+        "Ink or toner low" => ["marker-supply-low-warning"],
+        "Offline" => ["offline-report"],
+        _ => ["none"],
+    };
 
     private static string DeviceIdSafe(string value) => new(value.Where(c => c is not (':' or ';')).Take(64).ToArray());
 }

@@ -31,6 +31,8 @@ public interface IPrinterPlatform
 
 public sealed record AppPaths(string Data)
 {
+    /// <summary>Where the "Save as PDF" printer writes when no folder is chosen.</summary>
+    public string DefaultSaveFolder { get; init; } = Path.Combine(Data, "Saved");
     public string AdminFile => Path.Combine(Data, "admin.json");
 }
 

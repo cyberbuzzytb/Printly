@@ -59,11 +59,16 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 var area = PrintableArea.Of(hdc);
                 int passes = driverCopies ? 1 : copies;
                 int pagesSent = 0;
+                // Page ranges apply to PDFs only: phones send raster and photo jobs already cut down to the chosen pages.
+                var ranges = job.Format == "application/pdf" ? job.Options.PageRanges : null;
+                if (ranges is not null && !Enumerable.Range(1, document.PageCount).Any(p => PageRange.Includes(ranges, p)))
+                    throw new InvalidDataException($"The selected pages ({PageRange.Describe(ranges)}) are not in this {document.PageCount}-page document.");
                 for (int pass = 0; pass < passes; pass++)
                 {
                     for (int index = 0; index < document.PageCount; index++)
                     {
                         token.ThrowIfCancellationRequested();
+                        if (!PageRange.Includes(ranges, index + 1)) continue;
                         if (Gdi.StartPage(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "The printer driver refused a new page.");
                         document.DrawPage(index, hdc, area, job.Options.Scaling);
                         if (Gdi.EndPage(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "The printer driver could not finish a page.");
@@ -72,7 +77,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 }
                 if (Gdi.EndDoc(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not finish the print job.");
                 started = false;
-                log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode}");
+                log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} pages-selected={PageRange.Describe(ranges)}");
             }
             finally
             {

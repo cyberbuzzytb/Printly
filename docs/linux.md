@@ -24,6 +24,8 @@ prints a one-time link to the settings page. The page only answers on this compu
 
 New physical printers are shared automatically the first time Printly sees them; PDF and file queues are not.
 
+The **Save as PDF** printer saves phone prints to `/var/lib/printly/Saved` by default. The service runs as a sandboxed system user that can only write inside `/var/lib/printly`, so to use another folder, add it with `sudo systemctl edit printly` (`[Service]` then `ReadWritePaths=/srv/scans`) and make it writable by the service, for example with a shared group.
+
 ## Notes
 
 - **Ports:** CUPS normally uses port 631, so Printly listens on 8631 (or 8632, 18631). Bonjour uses UDP 5353. With ufw: `sudo ufw allow 5353/udp && sudo ufw allow 8631:8632/tcp`.
