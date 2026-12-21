@@ -115,6 +115,9 @@ public sealed class AdminServer(PrintlyController controller, AppPaths paths) : 
                     var folder = JsonSerializer.Deserialize(body, PrintlyJson.Default.SaveFolderUpdate) ?? throw new JsonException();
                     string? folderProblem = await controller.UpdateSaveFolderAsync(folder);
                     return folderProblem is null ? (204, "text/plain", []) : Text(400, folderProblem);
+                case ("POST", "/api/flip"):
+                    var flip = JsonSerializer.Deserialize(body, PrintlyJson.Default.FlipRequest) ?? throw new JsonException();
+                    return controller.AnswerFlip(flip) ? (204, "text/plain", []) : Text(404, "That job is no longer waiting.");
                 case ("POST", "/api/refresh"):
                     controller.RequestRefresh();
                     return (204, "text/plain", []);

@@ -10,7 +10,7 @@ namespace Printly.Tray;
 internal static unsafe class Program
 {
     private const uint TrayMessage = WM_APP + 1, StateReady = WM_APP + 2;
-    private const int CmdSettings = 1, CmdStart = 2, CmdStop = 3, CmdRefresh = 4, CmdLogs = 5, CmdStartService = 6, CmdExit = 7, CmdSaved = 8, CmdPrinterBase = 100, CmdQueueBase = 300;
+    private const int CmdSettings = 1, CmdStart = 2, CmdStop = 3, CmdRefresh = 4, CmdLogs = 5, CmdStartService = 6, CmdExit = 7, CmdSaved = 8, CmdPrinterBase = 100, CmdQueueBase = 300, CmdFlipBase = 500;
     private static readonly string DataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Printly");
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(3) };
     private static nint window, icon;
@@ -20,6 +20,8 @@ internal static unsafe class Program
     private static readonly HashSet<string> seenJobs = [];
     private static bool primed;
     private static readonly List<string> menuPrinters = [];
+    private static readonly HashSet<string> announcedFlips = [];
+    private static TrayFlip? balloonFlip;
 
     [STAThread]
     private static int Main()
@@ -55,7 +57,8 @@ internal static unsafe class Program
             if (msg == TrayMessage)
             {
                 uint evt = (uint)(lParam & 0xFFFF);
-                if (evt is WM_LBUTTONDBLCLK) OpenSettings();
+                if (evt is NIN_BALLOONUSERCLICK && balloonFlip is { } clicked) { balloonFlip = null; ConfirmFlip(clicked); }
+                else if (evt is WM_LBUTTONDBLCLK) OpenSettings();
                 else if (evt is WM_RBUTTONUP or WM_CONTEXTMENU or WM_LBUTTONUP or NIN_SELECT or NIN_KEYSELECT) ShowMenu();
                 return 0;
             }
@@ -121,6 +124,20 @@ internal static unsafe class Program
             else Balloon("Printed", $"{job.Name} was sent to {job.Printer}.", NIIF_INFO);
         }
         primed = true;
+        foreach (var flip in s.Flips)
+        {
+            if (!announcedFlips.Add(flip.Code)) continue;
+            balloonFlip = flip;
+            Balloon("Flip the pages", $"The fronts of {flip.Name} are printed. Turn the stack over, put it back in the tray, then click here to print the backs.", NIIF_INFO);
+        }
+    }
+
+    private static void ConfirmFlip(TrayFlip flip)
+    {
+        int answer = MessageBox(window, $"The front sides of \"{flip.Name}\" are printed on {flip.Printer}.\n\n1. Take the printed stack out without changing its order.\n2. Turn it over and put it back in the paper tray.\n3. Click OK to print the back sides.\n\nClick Cancel to skip the back sides.",
+            "Printly: two-sided printing", MB_OKCANCEL | MB_ICONQUESTION | MB_SETFOREGROUND);
+        Post("/api/flip", JsonSerializer.Serialize(new FlipAnswer(flip.Code, answer == IDOK), TrayJson.Default.FlipAnswer));
+        Poll();
     }
 
     // ---------- Menu ----------
@@ -142,6 +159,9 @@ internal static unsafe class Program
             {
                 AppendMenu(menu, MF_STRING | MF_GRAYED, 0, Tooltip());
                 AppendMenu(menu, MF_SEPARATOR, 0, null);
+                for (int i = 0; i < fresh.Flips.Count; i++)
+                    AppendMenu(menu, MF_STRING, CmdFlipBase + i, Escape($"Continue two-sided: {fresh.Flips[i].Name}"));
+                if (fresh.Flips.Count > 0) AppendMenu(menu, MF_SEPARATOR, 0, null);
                 AppendMenu(menu, MF_STRING | MF_DEFAULT, CmdSettings, "Open settings");
                 AppendMenu(menu, MF_STRING, fresh.SharingEnabled ? CmdStop : CmdStart, fresh.SharingEnabled ? "Stop sharing" : "Start sharing");
                 nint printers = CreatePopupMenu();
@@ -161,6 +181,7 @@ internal static unsafe class Program
             }
             AppendMenu(menu, MF_STRING, CmdLogs, "Open log folder");
             AppendMenu(menu, MF_SEPARATOR, 0, null);
+            AppendMenu(menu, MF_STRING | MF_GRAYED, 0, $"Printly {typeof(Program).Assembly.GetName().Version?.ToString(3)} by MiniTools.Team");
             AppendMenu(menu, MF_STRING, CmdExit, "Exit (sharing keeps running)");
 
             GetCursorPos(out var point);
@@ -188,7 +209,10 @@ internal static unsafe class Program
                 Directory.CreateDirectory(folder);
                 ShellExecute(0, "open", folder, null, null, SW_SHOWNORMAL);
                 break;
-            case >= CmdQueueBase when command - CmdQueueBase < menuPrinters.Count:
+            case >= CmdFlipBase when state is { } current && command - CmdFlipBase < current.Flips.Count:
+                ConfirmFlip(current.Flips[command - CmdFlipBase]);
+                break;
+            case >= CmdQueueBase and < CmdFlipBase when command - CmdQueueBase < menuPrinters.Count:
                 // The standard Windows queue window: see, pause or cancel jobs for this printer.
                 ShellExecute(0, "open", Path.Combine(Environment.SystemDirectory, "rundll32.exe"),
                     "printui.dll,PrintUIEntry /o /n \"" + menuPrinters[command - CmdQueueBase].Replace("\"", "", StringComparison.Ordinal) + "\"", null, SW_SHOWNORMAL);
@@ -270,16 +294,20 @@ internal static unsafe class Program
 }
 
 internal sealed record PrinterToggle(string Name, bool Shared);
+internal sealed record FlipAnswer(string Code, bool Proceed);
+internal sealed record TrayFlip(string Code, string Name, string Printer);
 
 [System.Text.Json.Serialization.JsonSourceGenerationOptions(PropertyNamingPolicy = System.Text.Json.Serialization.JsonKnownNamingPolicy.CamelCase)]
 [System.Text.Json.Serialization.JsonSerializable(typeof(PrinterToggle))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(FlipAnswer))]
 internal sealed partial class TrayJson : System.Text.Json.Serialization.JsonSerializerContext;
 
 internal sealed record TrayPrinter(string Name, bool Shared);
 internal sealed record TrayJob(string Key, string Name, string Printer, string State);
 
-internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Running, string? Error, IReadOnlyList<TrayPrinter> Printers, IReadOnlyList<TrayJob> Jobs, string? SaveFolder = null)
+internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Running, string? Error, IReadOnlyList<TrayPrinter> Printers, IReadOnlyList<TrayJob> Jobs, string? SaveFolder = null, IReadOnlyList<TrayFlip>? PendingFlips = null)
 {
+    public IReadOnlyList<TrayFlip> Flips => PendingFlips ?? [];
     public static ServiceState Unreachable { get; } = new(false, false, false, null, [], []);
 
     public static ServiceState From(JsonElement root) => new(
@@ -291,5 +319,8 @@ internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Ru
         root.GetProperty("jobs").EnumerateArray().Select(j => new TrayJob(
             j.GetProperty("printer").GetString() + "#" + j.GetProperty("id").GetInt32(),
             j.GetProperty("name").GetString() ?? "", j.GetProperty("printer").GetString() ?? "", j.GetProperty("state").GetString() ?? "")).ToList(),
-        root.TryGetProperty("saveFolder", out var f) && f.ValueKind == JsonValueKind.Object && f.GetProperty("enabled").GetBoolean() ? f.GetProperty("folder").GetString() : null);
+        root.TryGetProperty("saveFolder", out var f) && f.ValueKind == JsonValueKind.Object && f.GetProperty("enabled").GetBoolean() ? f.GetProperty("folder").GetString() : null,
+        root.TryGetProperty("flips", out var flips) && flips.ValueKind == JsonValueKind.Array
+            ? flips.EnumerateArray().Select(x => new TrayFlip(x.GetProperty("code").GetString() ?? "", x.GetProperty("name").GetString() ?? "", x.GetProperty("printer").GetString() ?? "")).ToList()
+            : null);
 }

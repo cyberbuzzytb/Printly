@@ -53,6 +53,9 @@ public sealed class PrintJob
         }
     }
 
+    /// <summary>Updates the human-readable progress text while the job is still running.</summary>
+    internal void Progress(string message) { lock (gate) { if (!JobState.IsTerminal(State)) Message = message; } }
+
     internal void SetDocument(string format, byte[] document) { lock (gate) { Format = format; Document = document; } }
 
     internal bool TryStart(long now)
@@ -104,6 +107,12 @@ public sealed class JobManager : IAsyncDisposable
     private int nextId;
 
     public event Action<JobEvent>? Changed;
+
+    /// <summary>Manual two-sided jobs waiting for the stack to be flipped.</summary>
+    public FlipBoard Flips { get; } = new();
+
+    /// <summary>Builds the LAN address of the "Continue" page for a waiting job; set by the server once it knows its port.</summary>
+    public Func<string, string>? FlipUrl { get; set; }
 
     public JobManager(IPrintSink sink, Func<long> clock, int firstJobId = 1)
     {
@@ -162,9 +171,11 @@ public sealed class JobManager : IAsyncDisposable
                 try
                 {
                     if (document is null || document.Length == 0) throw new InvalidDataException("The job has no document data.");
-                    await sink.PrintAsync(new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, job.Options), linked.Token);
-                    job.Finish(JobState.Completed, "job-completed-successfully", "Sent to the printer", clock());
-                    Changed?.Invoke(new(job, "Sent to the printer"));
+                    string done = job.Options.ManualDuplex && job.Options.Sides != "one-sided"
+                        ? await PrintByHandAsync(job, document, linked.Token)
+                        : await PrintOnceAsync(job, document, job.Options, linked.Token);
+                    job.Finish(JobState.Completed, "job-completed-successfully", done, clock());
+                    Changed?.Invoke(new(job, done));
                 }
                 catch (OperationCanceledException) when (job.CancellationToken.IsCancellationRequested)
                 {
@@ -186,6 +197,36 @@ public sealed class JobManager : IAsyncDisposable
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    private async Task<string> PrintOnceAsync(PrintJob job, byte[] document, PrintOptions options, CancellationToken token)
+    {
+        await sink.PrintAsync(new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, options), token);
+        return "Sent to the printer";
+    }
+
+    /// <summary>
+    /// Two-sided printing on a one-sided printer: print the fronts, wait (up to 10 minutes) for the owner to put the
+    /// stack back in, then print the backs. Other jobs for this printer wait, since the paper tray is in use.
+    /// </summary>
+    private async Task<string> PrintByHandAsync(PrintJob job, byte[] document, CancellationToken token)
+    {
+        var fronts = new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, job.Options with { Pass = DuplexPass.Fronts });
+        await sink.PrintAsync(fronts, token);
+        if (fronts.Report.BackSides == 0) return "Sent to the printer (nothing to print on the back)";
+
+        var flip = Flips.Open(job.Id, job.PrinterName, job.Name);
+        string where = FlipUrl is { } url ? " or open " + url(flip.Code) : "";
+        job.Progress($"Fronts printed. Turn the stack over, put it back in the paper tray, then press Continue on the PC{where}.");
+        Changed?.Invoke(new(job, "Waiting for you to flip the pages"));
+        var decision = await Flips.WaitAsync(flip, token);
+        if (decision != FlipDecision.Continue)
+            return decision == FlipDecision.Cancel ? "Printed the front sides only (backs canceled)" : "Printed the front sides only (no Continue within 10 minutes)";
+
+        job.Progress("Printing the back sides");
+        Changed?.Invoke(new(job, "Printing the back sides"));
+        await sink.PrintAsync(fronts with { Options = job.Options with { Pass = DuplexPass.Backs }, Report = new() }, token);
+        return "Sent to the printer (both sides)";
     }
 
     private void Trim()

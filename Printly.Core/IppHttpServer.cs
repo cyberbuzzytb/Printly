@@ -143,10 +143,14 @@ public sealed class IppHttpServer : IAsyncDisposable
 
     private async Task<bool> HandleAsync(NetworkStream stream, HttpRequestHead head, string remote, CancellationToken token)
     {
-        log($"HTTP remote={remote} {head.Method} {head.Target} length={head.ContentLength?.ToString(CultureInfo.InvariantCulture) ?? "-"} chunked={head.Chunked} expect={head.ExpectContinue}");
+        string shown = head.Target.Contains("/flip/", StringComparison.Ordinal) ? head.Target[..(head.Target.IndexOf("/flip/", StringComparison.Ordinal) + 6)] + "…" : head.Target;
+        log($"HTTP remote={remote} {head.Method} {shown} length={head.ContentLength?.ToString(CultureInfo.InvariantCulture) ?? "-"} chunked={head.Chunked} expect={head.ExpectContinue}");
         bool keepAlive = head.KeepAlive;
         string path = head.Target;
         if (Uri.TryCreate(path, UriKind.Absolute, out var absolute) && absolute.Scheme is "http" or "ipp") path = absolute.PathAndQuery;
+
+        if (path.StartsWith("/flip/", StringComparison.Ordinal) && head.Method is "GET" or "HEAD" or "POST")
+            return await FlipAsync(stream, head, path, keepAlive, token);
 
         if (head.Method == "POST")
         {
@@ -216,11 +220,57 @@ public sealed class IppHttpServer : IAsyncDisposable
         return IppCodec.Encode(response);
     }
 
+    /// <summary>
+    /// The phone-friendly "flip the stack, then Continue" page for manual two-sided jobs. The random code in the
+    /// address is the only key, so it works from any browser on the network without a password.
+    /// </summary>
+    private async Task<bool> FlipAsync(NetworkStream stream, HttpRequestHead head, string path, bool keepAlive, CancellationToken token)
+    {
+        string code = path["/flip/".Length..].Split('?', '/')[0];
+        var flips = service.Jobs.Flips;
+        string? done = null;
+        if (head.Method == "POST")
+        {
+            byte[] body = await ReadBodyAsync(stream, head, 4096, token);
+            string form = Encoding.ASCII.GetString(body);
+            bool proceed = form.Contains("action=continue", StringComparison.Ordinal);
+            bool cancel = form.Contains("action=cancel", StringComparison.Ordinal);
+            if ((proceed || cancel) && flips.Answer(code, proceed))
+            {
+                log($"FLIP code={code[..4]}… {(proceed ? "continue" : "cancel")}");
+                done = proceed ? "Printing the back sides now." : "Canceled. Only the front sides were printed.";
+            }
+        }
+        else await DrainAsync(stream, head, token);
+
+        var flip = flips.Find(code);
+        var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Printly: flip the pages</title>"
+            + "<style>body{font:17px/1.5 system-ui,-apple-system,sans-serif;max-width:30em;margin:2em auto;padding:0 1.2em;color:#1d1b26}h1{font-size:1.4em}"
+            + "button{font:inherit;width:100%;padding:.9em;border-radius:12px;border:0;margin:.4em 0;cursor:pointer}.go{background:#6d4aff;color:#fff;font-weight:600}.no{background:#eee}"
+            + "@media(prefers-color-scheme:dark){body{background:#14131a;color:#ece9f5}.no{background:#2d2a3a;color:#ece9f5}}</style></head><body>");
+        if (done is not null) sb.Append("<h1>").Append(done).Append("</h1><p>You can close this page.</p>");
+        else if (flip is null) sb.Append("<h1>Nothing to continue</h1><p>This job already finished, was canceled, or waited more than 10 minutes. Only the front sides were printed.</p>");
+        else
+        {
+            sb.Append("<h1>Flip the pages</h1><p>The front sides of <b>").Append(WebUtility.HtmlEncode(flip.JobName)).Append("</b> are printed on <b>")
+              .Append(WebUtility.HtmlEncode(service.Routes.Values.FirstOrDefault(p => p.Name == flip.Printer)?.Title ?? flip.Printer)).Append("</b>.</p><ol><li>Take the printed stack out without changing its order.</li>")
+              .Append("<li>Turn it over and put it back in the paper tray.</li><li>Press Continue.</li></ol>")
+              .Append("<form method=\"post\"><button class=\"go\" name=\"action\" value=\"continue\">Continue: print the back sides</button>")
+              .Append("<button class=\"no\" name=\"action\" value=\"cancel\">Cancel the back sides</button></form>")
+              .Append("<p style=\"opacity:.7;font-size:.9em\">If nobody presses Continue by ").Append(flip.Expires.ToLocalTime().ToString("t", CultureInfo.CurrentCulture))
+              .Append(", the back sides are skipped.</p>");
+        }
+        var page = Encoding.UTF8.GetBytes(sb.Append("</body></html>").ToString());
+        await WriteResponseAsync(stream, flip is null && done is null ? 404 : 200, "text/html; charset=utf-8", head.Method == "HEAD" ? [] : page, keepAlive, token, page.Length,
+            extraHeaders: "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n");
+        return keepAlive;
+    }
+
     private string StatusPage()
     {
         var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Printly</title></head><body style=\"font-family:system-ui,sans-serif;max-width:40em;margin:2em auto;padding:0 1em\"><h1>Printly</h1><p>These printers are shared with iPhone, iPad, Android, Mac and other devices on this network:</p><ul>");
         foreach (var printer in service.Routes.Values.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
-            sb.Append("<li>").Append(WebUtility.HtmlEncode(printer.Name)).Append("</li>");
+            sb.Append("<li>").Append(WebUtility.HtmlEncode(printer.Title)).Append("</li>");
         return sb.Append("</ul></body></html>").ToString();
     }
 

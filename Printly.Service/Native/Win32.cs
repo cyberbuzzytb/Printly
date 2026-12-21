@@ -83,6 +83,13 @@ internal static partial class Gdi
     [LibraryImport("gdi32.dll")] public static partial int SaveDC(nint hdc);
     [LibraryImport("gdi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool RestoreDC(nint hdc, int saved);
     [LibraryImport("gdi32.dll")] public static partial int IntersectClipRect(nint hdc, int left, int top, int right, int bottom);
+    public const int GM_ADVANCED = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XFORM { public float eM11, eM12, eM21, eM22, eDx, eDy; }
+
+    [LibraryImport("gdi32.dll")] public static partial int SetGraphicsMode(nint hdc, int mode);
+    [LibraryImport("gdi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetWorldTransform(nint hdc, in XFORM xform);
 
     [LibraryImport("gdi32.dll", SetLastError = true)]
     public static partial int StretchDIBits(nint hdc, int xDest, int yDest, int destWidth, int destHeight, int xSrc, int ySrc, int srcWidth, int srcHeight,

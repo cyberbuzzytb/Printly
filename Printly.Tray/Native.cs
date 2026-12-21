@@ -4,7 +4,7 @@ namespace Printly.Tray;
 
 internal static unsafe partial class Native
 {
-    public const uint WM_DESTROY = 0x0002, WM_COMMAND = 0x0111, WM_TIMER = 0x0113, WM_APP = 0x8000, WM_LBUTTONDBLCLK = 0x0203, WM_RBUTTONUP = 0x0205, WM_LBUTTONUP = 0x0202, WM_CONTEXTMENU = 0x007B, NIN_SELECT = 0x0400, NIN_KEYSELECT = 0x0401;
+    public const uint WM_DESTROY = 0x0002, WM_COMMAND = 0x0111, WM_TIMER = 0x0113, WM_APP = 0x8000, WM_LBUTTONDBLCLK = 0x0203, WM_RBUTTONUP = 0x0205, WM_LBUTTONUP = 0x0202, WM_CONTEXTMENU = 0x007B, NIN_SELECT = 0x0400, NIN_KEYSELECT = 0x0401, NIN_BALLOONUSERCLICK = 0x0405;
     public const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIM_SETVERSION = 4;
     public const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_INFO = 0x10, NIF_SHOWTIP = 0x80;
     public const uint NIIF_INFO = 0x1, NIIF_WARNING = 0x2, NIIF_ERROR = 0x3;
@@ -12,7 +12,7 @@ internal static unsafe partial class Native
     public const uint TPM_RIGHTBUTTON = 0x2, TPM_RETURNCMD = 0x100, TPM_NONOTIFY = 0x80;
     public const uint IMAGE_ICON = 1, LR_LOADFROMFILE = 0x10, LR_DEFAULTSIZE = 0x40;
     public const int SW_SHOWNORMAL = 1;
-    public const uint MB_OK = 0, MB_ICONWARNING = 0x30;
+    public const uint MB_OK = 0, MB_ICONWARNING = 0x30, MB_OKCANCEL = 1, MB_ICONQUESTION = 0x20, MB_SETFOREGROUND = 0x10000, IDOK = 1;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct WNDCLASSEXW

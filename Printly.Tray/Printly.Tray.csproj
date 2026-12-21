@@ -11,7 +11,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>PrintlyTray</AssemblyName>
     <RootNamespace>Printly.Tray</RootNamespace>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <ApplicationIcon>..\assets\printly.ico</ApplicationIcon>
     <ApplicationManifest>Tray.manifest</ApplicationManifest>
     <PublishAot>true</PublishAot>

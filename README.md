@@ -2,7 +2,9 @@
 
 # Printly
 
-Free, open-source AirPrint and Android printing for Windows and Linux. Share your printers with iPhone, iPad and Android phones (and other IPP clients) over your local network. Documents stay on your PC and local network; no account, subscription, or cloud printing service.
+Free, open-source AirPrint server by MiniTools.Team. Turn any printer connected to your Windows PC, Linux PC, or Linux based machine into an AirPrint printer for iPhone and iPad, no drivers needed.
+
+Android phones can print to it too. Documents stay on your PC and local network: no account, subscription, or cloud printing service.
 
 ## Install
 
@@ -25,6 +27,7 @@ The small Printly icon in the notification area gives quick controls: **Open set
 - set per-printer defaults for paper size, color, one/two-sided, quality and copies (choices made on the phone always win);
 - rename a printer and set its location as phones see them (for example "Kitchen printer"); renaming never breaks phones that already added it;
 - turn on **Save as PDF**, a printer that saves what you print from your phone into a folder on this PC (default `C:\Users\Public\Documents\Printly`; pick a OneDrive, Dropbox or Google Drive folder to sync it). It is off until you turn it on. Anyone with an account on the PC can open files in the default Public folder, so choose a private folder if that matters;
+- turn on **two-sided by hand** for printers that can't print both sides themselves: phones then offer two-sided printing, Printly prints the fronts, and you turn the stack over and press **Continue** in the tray notification, on the settings page, or on the phone (the job's status links to a page like `http://yourpc.local:631/flip/…`). The backs are skipped if nobody continues within 10 minutes. Two options fix the page order and direction for your printer;
 - see recent jobs, download the print history as CSV, copy a diagnostics report for bug reports, and read the protocol log.
 
 Paper sizes, color and duplex options reflect what the Windows driver reports. Settings live in `%ProgramData%\Printly\settings.json`; Windows printer defaults are not modified.
@@ -95,10 +98,10 @@ To try the service and settings page without Windows printers, set `PRINTLY_SIMU
 
 Printly is an independent implementation built from public specifications: IPP/2.0 ([RFC 8011](https://datatracker.ietf.org/doc/html/rfc8011), [RFC 8010](https://datatracker.ietf.org/doc/html/rfc8010)), DNS-SD and multicast DNS ([RFC 6763](https://datatracker.ietf.org/doc/html/rfc6763), [RFC 6762](https://datatracker.ietf.org/doc/html/rfc6762)), the PWG's [IPP Everywhere](https://www.pwg.org/ipp/everywhere.html) and PWG Raster specifications, and Apple's published AirPrint deployment documentation. It contains no code or assets from other print-server products.
 
-See [LICENSE](LICENSE) for Printly's license and [third-party notices](THIRD-PARTY-NOTICES.md) for the components it ships.
+Printly is Copyright © 2026 MiniTools.Team and licensed under the [GNU General Public License v3](LICENSE): you can use, study, share and change it, and anything you distribute that is based on it must stay under the GPL v3 with its source available. See [third-party notices](THIRD-PARTY-NOTICES.md) for the components it ships.
 
-Printing has been confirmed from an iPhone to an HP Ink Tank 310 series on Windows. Android printing (added after 0.4.0) passes the protocol tests; a test from a real Android phone is still to come.
+Printing has been confirmed from an iPhone to an HP Ink Tank 310 series on Windows. Android printing and two-sided printing by hand (0.5.0) pass the protocol tests; tests from a real Android phone and a real hand-flipped job are still to come.
 
 ## Credits
 
-Printly is made by [cyberbuzzytb](https://github.com/cyberbuzzytb) with Claude (Anthropic) as co-developer and Codex (OpenAI) as code reviewer. See [CONTRIBUTORS.md](CONTRIBUTORS.md).
+Printly is a MiniTools.Team project, made by [cyberbuzzytb](https://github.com/cyberbuzzytb) with Claude (Anthropic) as co-developer and Codex (OpenAI) as code reviewer. See [CONTRIBUTORS.md](CONTRIBUTORS.md).

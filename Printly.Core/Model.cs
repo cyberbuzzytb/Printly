@@ -44,6 +44,12 @@ public sealed record SharedPrinter
     public string Location { get; init; } = "";
     public bool IsColor { get; init; }
     public bool IsDuplex { get; init; }
+    /// <summary>Two-sided by hand: fronts print, the owner flips the stack, then presses Continue for the backs.</summary>
+    public bool ManualDuplex { get; init; }
+    /// <summary>Manual two-sided: print the back sides last page first (most printers that stack face down need this).</summary>
+    public bool BacksReversed { get; init; } = true;
+    /// <summary>Manual two-sided: turn the back sides upside down (for printers that feed the flipped stack the other way).</summary>
+    public bool BacksRotated { get; init; }
     /// <summary>PWG media names this queue accepts; the first entry is used if the default is missing.</summary>
     public IReadOnlyList<string> SupportedMedia { get; init; } = MediaCatalog.All.Select(m => m.Pwg).ToArray();
     public string DefaultMedia { get; init; } = MediaCatalog.FallbackPwg;
@@ -78,7 +84,50 @@ public sealed record PrintOptions(
     int? Orientation = null,
     int Quality = 4,
     string Scaling = "auto",
-    IReadOnlyList<PageRange>? PageRanges = null);
+    IReadOnlyList<PageRange>? PageRanges = null,
+    bool ManualDuplex = false,
+    DuplexPass Pass = DuplexPass.All,
+    bool BacksReversed = true,
+    bool BacksRotated = false);
+
+/// <summary>Which sides a print pass covers when two-sided printing is done by hand.</summary>
+public enum DuplexPass { All, Fronts, Backs }
+
+/// <summary>Page order for manual two-sided printing. Page numbers are 1-based; null means a blank side.</summary>
+public static class ManualDuplexPlan
+{
+    /// <summary>
+    /// The pages to print in order, as sheet sides: each copy is padded to an even count so copies never share a sheet.
+    /// Fronts are sides 1, 3, 5…; backs are sides 2, 4, 6…, reversed when the flipped stack comes back last page first.
+    /// </summary>
+    public static IReadOnlyList<int?> Pages(IReadOnlyList<int> selected, int copies, DuplexPass pass, bool backsReversed)
+    {
+        var sides = new List<int?>();
+        for (int c = 0; c < Math.Max(1, copies); c++)
+        {
+            sides.AddRange(selected.Select(p => (int?)p));
+            if (pass != DuplexPass.All && selected.Count % 2 == 1) sides.Add(null);
+        }
+        if (pass == DuplexPass.All) return sides;
+        var fronts = new List<int?>();
+        var backs = new List<int?>();
+        for (int i = 0; i < sides.Count; i += 2) { fronts.Add(sides[i]); backs.Add(sides[i + 1]); }
+        if (pass == DuplexPass.Fronts) return fronts;
+        if (backsReversed) backs.Reverse();
+        // Blank backs at the very end need no paper; blanks anywhere else keep the sheets paired.
+        while (backs.Count > 0 && backs[^1] is null) backs.RemoveAt(backs.Count - 1);
+        return backs;
+    }
+
+    public static int BackSides(IReadOnlyList<int> selected, int copies) => Pages(selected, copies, DuplexPass.Backs, false).Count(p => p is not null);
+}
+
+/// <summary>What a sink learned while printing, for decisions the job manager makes afterwards.</summary>
+public sealed class PrintReport
+{
+    /// <summary>Back sides that still need printing after a front pass, or -1 when the sink can't tell.</summary>
+    public int BackSides { get; set; } = -1;
+}
 
 /// <summary>An inclusive, 1-based page range from the IPP page-ranges attribute.</summary>
 public readonly record struct PageRange(int First, int Last)
@@ -92,7 +141,10 @@ public readonly record struct PageRange(int First, int Last)
         ranges is null || ranges.Count == 0 ? "all" : string.Join(",", ranges.Select(r => r.First == r.Last ? r.First.ToString() : $"{r.First}-{r.Last}"));
 }
 
-public sealed record PrintJobRequest(int JobId, string PrinterName, string JobName, string UserName, string Format, byte[] Document, PrintOptions Options);
+public sealed record PrintJobRequest(int JobId, string PrinterName, string JobName, string UserName, string Format, byte[] Document, PrintOptions Options)
+{
+    public PrintReport Report { get; init; } = new();
+}
 
 /// <summary>The last hop: something that turns a document into output (a Windows queue, a PDF folder, a test double).</summary>
 public interface IPrintSink

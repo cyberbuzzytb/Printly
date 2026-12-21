@@ -14,4 +14,4 @@ Printly uses the following freely available third-party software:
 
 - .NET runtime libraries and `Microsoft.Extensions.Hosting.WindowsServices` (MIT License), compiled into the executables.
 
-All other Printly application code is offered under the MIT License in `LICENSE`.
+These licenses are compatible with the GNU GPL v3. All other Printly code and the Printly icon are Copyright © 2026 MiniTools.Team and licensed under the GNU General Public License version 3 in `LICENSE`.

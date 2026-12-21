@@ -42,10 +42,13 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 _ => document.FirstPageIsLandscape,
             };
             int copies = Math.Clamp(job.Options.Copies, 1, 99);
+            bool byHand = job.Options.Pass != DuplexPass.All;
             int driverMaxCopies = Winspool.DeviceCapabilities(printer.Name, null, Winspool.DC_COPIES, 0, 0);
-            bool driverCopies = copies == 1 || driverMaxCopies >= copies;
+            // Two-sided by hand interleaves copies itself so each copy starts on a fresh sheet.
+            bool driverCopies = !byHand && (copies == 1 || driverMaxCopies >= copies);
             var paperIds = printer.Native as IReadOnlyDictionary<string, short> ?? new Dictionary<string, short>();
-            nint devMode = DevMode.ForJob(printer.Name, job.Options, paperIds, landscape, driverCopies);
+            var ticket = byHand ? job.Options with { Sides = "one-sided", Copies = 1 } : job.Options;
+            nint devMode = DevMode.ForJob(printer.Name, ticket, paperIds, landscape, driverCopies);
             nint hdc = 0;
             nint docName = Marshal.StringToHGlobalUni(job.JobName.Length > 0 ? job.JobName : "Printly job");
             bool started = false;
@@ -57,27 +60,33 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 if (Gdi.StartDoc(hdc, info) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows refused to start the print job.");
                 started = true;
                 var area = PrintableArea.Of(hdc);
-                int passes = driverCopies ? 1 : copies;
                 int pagesSent = 0;
                 // Page ranges apply to PDFs only: phones send raster and photo jobs already cut down to the chosen pages.
                 var ranges = job.Format == "application/pdf" ? job.Options.PageRanges : null;
-                if (ranges is not null && !Enumerable.Range(1, document.PageCount).Any(p => PageRange.Includes(ranges, p)))
+                var selected = Enumerable.Range(1, document.PageCount).Where(p => PageRange.Includes(ranges, p)).ToList();
+                if (selected.Count == 0)
                     throw new InvalidDataException($"The selected pages ({PageRange.Describe(ranges)}) are not in this {document.PageCount}-page document.");
-                for (int pass = 0; pass < passes; pass++)
+                var plan = ManualDuplexPlan.Pages(selected, driverCopies ? 1 : copies, job.Options.Pass, job.Options.BacksReversed);
+                if (job.Options.Pass == DuplexPass.Fronts) job.Report.BackSides = ManualDuplexPlan.BackSides(selected, copies);
+                // Backs are turned 180° when the owner asked for it, or for short-edge binding (the flip is always the same by hand).
+                bool rotate = job.Options.Pass == DuplexPass.Backs && (job.Options.BacksRotated ^ (job.Options.Sides == "two-sided-short-edge"));
+                foreach (int? page in plan)
                 {
-                    for (int index = 0; index < document.PageCount; index++)
+                    token.ThrowIfCancellationRequested();
+                    if (Gdi.StartPage(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "The printer driver refused a new page.");
+                    if (page is int number)
                     {
-                        token.ThrowIfCancellationRequested();
-                        if (!PageRange.Includes(ranges, index + 1)) continue;
-                        if (Gdi.StartPage(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "The printer driver refused a new page.");
-                        document.DrawPage(index, hdc, area, job.Options.Scaling);
-                        if (Gdi.EndPage(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "The printer driver could not finish a page.");
-                        pagesSent++;
+                        int saved = rotate ? Gdi.SaveDC(hdc) : 0;
+                        if (rotate) RotateHalfTurn(hdc, area);
+                        document.DrawPage(number - 1, hdc, area, job.Options.Scaling);
+                        if (rotate) Gdi.RestoreDC(hdc, saved);
                     }
+                    if (Gdi.EndPage(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "The printer driver could not finish a page.");
+                    pagesSent++;
                 }
                 if (Gdi.EndDoc(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not finish the print job.");
                 started = false;
-                log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} pages-selected={PageRange.Describe(ranges)}");
+                log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} pages-selected={PageRange.Describe(ranges)} pass={job.Options.Pass} rotated={rotate}");
             }
             finally
             {
@@ -87,6 +96,15 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 Marshal.FreeHGlobal(docName);
             }
         }
+    }
+
+    /// <summary>Turns everything drawn next by 180° around the centre of the sheet (manual two-sided backs).</summary>
+    private static void RotateHalfTurn(nint hdc, PrintableArea area)
+    {
+        Gdi.SetGraphicsMode(hdc, Gdi.GM_ADVANCED);
+        // Device (0,0) is the printable area's corner; the sheet's centre sits at (PaperWidth/2 - OffsetX, PaperHeight/2 - OffsetY).
+        var flip = new Gdi.XFORM { eM11 = -1, eM22 = -1, eDx = area.PaperWidth - 2f * area.OffsetX, eDy = area.PaperHeight - 2f * area.OffsetY };
+        if (!Gdi.SetWorldTransform(hdc, flip)) throw new Win32Exception(Marshal.GetLastPInvokeError(), "The printer driver can't turn pages upside down. Turn off \"Turn back pages upside down\".");
     }
 
     /// <summary>Device geometry in device pixels; (0,0) is the top-left of the printable area.</summary>
@@ -222,10 +240,17 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
             PageCount = count;
         }
 
+        private int position = -1;
+
+        /// <summary>Pages decode as a stream; going backwards (reversed backs, copies) restarts from the top.</summary>
         private RasterPage Next(int index)
         {
-            if (index == 0) { pages?.Dispose(); pages = RasterDecoder.Decode(bytes, Limits, token).GetEnumerator(); }
-            if (pages is null || !pages.MoveNext()) throw new InvalidDataException("The raster document ended early.");
+            if (pages is null || index <= position) { pages?.Dispose(); pages = RasterDecoder.Decode(bytes, Limits, token).GetEnumerator(); position = -1; }
+            while (position < index)
+            {
+                if (!pages.MoveNext()) throw new InvalidDataException("The raster document ended early.");
+                position++;
+            }
             return pages.Current;
         }
 

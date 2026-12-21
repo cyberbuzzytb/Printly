@@ -1,0 +1,9 @@
+<Project>
+  <!-- Shared metadata for every Printly executable and library (shown in Windows file Properties). -->
+  <PropertyGroup>
+    <Company>MiniTools.Team</Company>
+    <Authors>MiniTools.Team</Authors>
+    <Product>Printly</Product>
+    <Copyright>Copyright © 2026 MiniTools.Team. Licensed under the GNU GPL v3.</Copyright>
+  </PropertyGroup>
+</Project>

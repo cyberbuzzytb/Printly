@@ -12,7 +12,7 @@ namespace Printly.Setup;
 public partial class SetupWindow : Window
 {
     private const string ServiceName = "Printly";
-    private const string Version = "0.4.0";
+    private const string Version = "0.5.0";
     private static readonly string Target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Printly");
     private static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Printly");
     private static readonly string LegacyApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Printly");
@@ -112,7 +112,7 @@ public partial class SetupWindow : Window
         {
             registration.SetValue("DisplayName", "Printly");
             registration.SetValue("DisplayVersion", Version);
-            registration.SetValue("Publisher", "Printly contributors");
+            registration.SetValue("Publisher", "MiniTools.Team");
             registration.SetValue("InstallLocation", Target);
             registration.SetValue("DisplayIcon", TrayExe);
             registration.SetValue("UninstallString", $"\"{uninstaller}\" --uninstall");

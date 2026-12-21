@@ -117,7 +117,10 @@ public sealed class PrintlyController : BackgroundService
                 Location = saved.Location ?? printer.Location,
                 IsColor = printer.IsColor,
                 DisplayName = saved.DisplayName,
-                IsDuplex = printer.IsDuplex && saved.AllowTwoSided,
+                IsDuplex = printer.IsDuplex && saved.AllowTwoSided || saved.ManualTwoSided,
+                ManualDuplex = saved.ManualTwoSided,
+                BacksReversed = saved.BacksReversed,
+                BacksRotated = saved.BacksRotated,
                 SupportedMedia = media,
                 DefaultMedia = saved.Media is not null && media.Contains(saved.Media) ? saved.Media : printer.DefaultMedia,
                 DefaultCopies = Math.Clamp(saved.Copies, 1, 99),
@@ -259,15 +262,26 @@ public sealed class PrintlyController : BackgroundService
                     .Select(m => new MediaChoice(m, MediaCatalog.Find(m)?.Label ?? m)).ToList();
                 string route = routes.FirstOrDefault(r => r.Value.Name == p.Name).Key is { } key ? "/" + PrinterRoutes.Prefix + key : "";
                 return new PrinterView(p.Name, p.Driver, p.Location, p.Status, p.IsColor, p.IsDuplex, p.IsVirtual, p.IsConnection, s.Shared,
-                    s.Media ?? p.DefaultMedia, choices, s.Copies, s.ColorMode ?? (p.IsColor ? "color" : "monochrome"), p.IsDuplex && s.AllowTwoSided ? s.Sides ?? "one-sided" : "one-sided", s.Quality, route, s.AllowTwoSided,
-                    s.DisplayName, s.Location, InstanceName(p.Name, s.DisplayName));
+                    s.Media ?? p.DefaultMedia, choices, s.Copies, s.ColorMode ?? (p.IsColor ? "color" : "monochrome"), (p.IsDuplex && s.AllowTwoSided || s.ManualTwoSided) ? s.Sides ?? "one-sided" : "one-sided", s.Quality, route, s.AllowTwoSided,
+                    s.DisplayName, s.Location, InstanceName(p.Name, s.DisplayName), s.ManualTwoSided, s.BacksReversed, s.BacksRotated);
             }).ToList();
             JobView[] jobs; lock (recentJobs) jobs = recentJobs.ToArray();
             return new StateView(typeof(PrintlyController).Assembly.GetName().Version?.ToString(3) ?? "", settings.SharingEnabled, server is not null,
-                HostName, server?.Port ?? 0, error, warning, printers, jobs, SaveFolderState(routes));
+                HostName, server?.Port ?? 0, error, warning, printers, jobs, SaveFolderState(routes), Flips());
         }
         finally { gate.Release(); }
     }
+
+    private List<FlipView> Flips()
+    {
+        var live = server;
+        if (live is null) return [];
+        return live.Printer.Jobs.Flips.Pending.Select(f => new FlipView(f.Code, f.JobId, Title(f.Printer), f.JobName,
+            $"http://{HostName}:{live.Port}/flip/{f.Code}", f.Expires)).ToList();
+    }
+
+    /// <summary>Continue or cancel the back sides of a manual two-sided job (tray, settings page).</summary>
+    public bool AnswerFlip(FlipRequest request) => server?.Printer.Jobs.Flips.Answer(request.Code, request.Proceed) ?? false;
 
     private string InstanceName(string queue, string? displayName) =>
         string.IsNullOrWhiteSpace(displayName) ? queue + " @ " + HostName.Replace(".local", "", StringComparison.OrdinalIgnoreCase) : displayName.Trim();
@@ -374,8 +388,12 @@ public sealed class PrintlyController : BackgroundService
             }
             if (update.Copies is int copies) { if (copies is < 1 or > 99) return "Copies must be between 1 and 99."; saved.Copies = copies; }
             if (update.ColorMode is { } color) { if (color is not ("color" or "monochrome") || color == "color" && !printer.IsColor) return "That color mode is not available."; saved.ColorMode = color; }
-            if (update.Sides is { } sides) { if (sides is not ("one-sided" or "two-sided-long-edge" or "two-sided-short-edge") || sides != "one-sided" && !(printer.IsDuplex && saved.AllowTwoSided)) return "Two-sided printing is not available."; saved.Sides = sides; }
-            if (update.AllowTwoSided is bool twoSided) { saved.AllowTwoSided = twoSided; if (!twoSided) saved.Sides = "one-sided"; }
+            if (update.Sides is { } sides) { if (sides is not ("one-sided" or "two-sided-long-edge" or "two-sided-short-edge") || sides != "one-sided" && !(printer.IsDuplex && saved.AllowTwoSided || saved.ManualTwoSided)) return "Two-sided printing is not available."; saved.Sides = sides; }
+            if (update.ManualTwoSided is bool manual) saved.ManualTwoSided = manual;
+            if (update.BacksReversed is bool reversed) saved.BacksReversed = reversed;
+            if (update.BacksRotated is bool rotated) saved.BacksRotated = rotated;
+            if (update.AllowTwoSided is bool twoSided) saved.AllowTwoSided = twoSided;
+            if (!(printer.IsDuplex && saved.AllowTwoSided || saved.ManualTwoSided)) saved.Sides = "one-sided";
             if (update.DisplayName is { } display)
             {
                 display = display.Trim();
@@ -390,7 +408,7 @@ public sealed class PrintlyController : BackgroundService
             }
             if (update.Quality is int quality) { if (quality is < 3 or > 5) return "Quality must be draft, normal or high."; saved.Quality = quality; }
             store.Save(settings);
-            Log($"SETTINGS printer={printer.Name} name={saved.DisplayName} location={saved.Location} shared={saved.Shared} twoSided={saved.AllowTwoSided} media={saved.Media} copies={saved.Copies} color={saved.ColorMode} sides={saved.Sides} quality={saved.Quality}");
+            Log($"SETTINGS printer={printer.Name} name={saved.DisplayName} location={saved.Location} shared={saved.Shared} twoSided={saved.AllowTwoSided} manualTwoSided={saved.ManualTwoSided} backsReversed={saved.BacksReversed} backsRotated={saved.BacksRotated} media={saved.Media} copies={saved.Copies} color={saved.ColorMode} sides={saved.Sides} quality={saved.Quality}");
             await ApplyAsync();
             return null;
         }

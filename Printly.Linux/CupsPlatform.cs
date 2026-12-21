@@ -103,12 +103,20 @@ internal sealed class CupsPlatform : IPrinterPlatform
                 user: job.UserName);
             var attrs = request.Group(IppTag.JobGroup)
                 .Add("copies", Int(job.Options.Copies))
-                .Add("sides", Str(IppTag.Keyword, job.Options.Sides))
+                .Add("sides", Str(IppTag.Keyword, job.Options.Pass == DuplexPass.All ? job.Options.Sides : "one-sided"))
                 .Add("print-color-mode", Str(IppTag.Keyword, job.Options.ColorMode))
                 .Add("print-quality", Int(job.Options.Quality, IppTag.Enum))
                 .Add("print-scaling", Str(IppTag.Keyword, job.Options.Scaling is "auto-fit" ? "auto" : job.Options.Scaling));
             if (printer.Media.Contains(job.Options.Media)) attrs.Add("media", Str(IppTag.Keyword, job.Options.Media));
             if (job.Options.Orientation is int orientation) attrs.Add("orientation-requested", Int(orientation, IppTag.Enum));
+            // Two-sided by hand: CUPS's own filters pick odd or even pages and the order (cups-filters page-set/outputorder).
+            if (job.Options.Pass == DuplexPass.Fronts) attrs.Add("page-set", Str(IppTag.Name, "odd"));
+            if (job.Options.Pass == DuplexPass.Backs)
+            {
+                attrs.Add("page-set", Str(IppTag.Name, "even"));
+                if (job.Options.BacksReversed) attrs.Add("outputorder", Str(IppTag.Name, "reverse"));
+            }
+            if (job.Options.Pass == DuplexPass.Fronts && format is "image/jpeg" or "image/png") job.Report.BackSides = 0;
             if (job.Format == "application/pdf" && job.Options.PageRanges is { Count: > 0 } pages) attrs.Add(new IppAttribute("page-ranges", pages.Select(r => IppValue.Range(r.First, r.Last)).ToList()));
 
             var response = await cups.SendAsync("/printers/" + Uri.EscapeDataString(printer.Name), request, document, token);

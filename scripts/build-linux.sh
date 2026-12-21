@@ -42,7 +42,7 @@ Architecture: $arch
 Depends: cups-daemon | cups, libc6, libstdc++6, libgcc-s1 | libgcc1
 Recommends: cups-filters
 Installed-Size: $size
-Maintainer: Printly contributors <noreply@users.noreply.github.com>
+Maintainer: MiniTools.Team <noreply@users.noreply.github.com>
 Homepage: https://github.com/cyberbuzzytb/Printly
 Description: Share CUPS printers with iPhone, iPad and other AirPrint devices
  Printly advertises selected CUPS print queues over Bonjour with AirPrint

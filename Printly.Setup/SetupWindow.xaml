@@ -3,7 +3,7 @@
 <Grid Margin="38"><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel>
 <Image Source="Assets/printly.png" Width="76" Height="76" HorizontalAlignment="Left"/>
 <TextBlock x:Name="Heading" Text="Meet your printer’s new connection." FontSize="26" FontWeight="Bold" Margin="0,20,0,10" TextWrapping="Wrap"/>
-<TextBlock x:Name="Description" Text="Print from iPhone, iPad, Android and other devices to your Windows printers. Free, open source, and entirely on your local network." Foreground="#AAB3CC" FontSize="15" TextWrapping="Wrap" LineHeight="23"/>
+<TextBlock x:Name="Description" Text="Print from iPhone, iPad, Android and other devices to your Windows printers. Free, open source (GNU GPL v3), and entirely on your local network. By MiniTools.Team." Foreground="#AAB3CC" FontSize="15" TextWrapping="Wrap" LineHeight="23"/>
 <StackPanel x:Name="Options" Margin="0,24,0,0"><CheckBox x:Name="StartupOption" Content="Show the Printly icon in the notification area" IsChecked="True"/><CheckBox x:Name="DesktopOption" Content="Add a desktop shortcut" IsChecked="True"/></StackPanel>
 <TextBlock x:Name="Status" Foreground="#AAB3CC" TextWrapping="Wrap" Margin="0,12,0,0"/>
-</StackPanel><Grid Grid.Row="1"><TextBlock Text="PRINTLY 0.4.0  /  WINDOWS x64" Foreground="#7C87A5" FontSize="10" VerticalAlignment="Center"/><Button x:Name="InstallButton" Content="Install Printly" HorizontalAlignment="Right" Click="Install_Click"/></Grid></Grid></Window>
+</StackPanel><Grid Grid.Row="1"><TextBlock Text="PRINTLY 0.5.0  /  BY MINITOOLS.TEAM  /  GPLv3" Foreground="#7C87A5" FontSize="10" VerticalAlignment="Center"/><Button x:Name="InstallButton" Content="Install Printly" HorizontalAlignment="Right" Click="Install_Click"/></Grid></Grid></Window>
