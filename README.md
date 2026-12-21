@@ -85,4 +85,4 @@ Version 0.2 printing was confirmed on an iPhone with an HP Ink Tank 310 series. 
 
 ## Credits
 
-Printly is made by [cyberbuzzytb](https://github.com/cyberbuzzytb) with Claude (Anthropic) as a contributor. Claude wrote and tested much of version 0.3 and is listed as a co-author on those commits.
+Printly is made by [cyberbuzzytb](https://github.com/cyberbuzzytb) with Claude (Anthropic) as co-developer and Codex (OpenAI) as code reviewer. See [CONTRIBUTORS.md](CONTRIBUTORS.md).
