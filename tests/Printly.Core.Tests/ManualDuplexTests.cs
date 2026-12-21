@@ -82,7 +82,7 @@ public class ManualDuplexTests
 
         var (slow, slowSink, slowId) = SubmitTwoSidedWithTimeout(TimeSpan.FromMilliseconds(200));
         var timedOut = await Eventually(() => slow.Jobs.Get(slowId)!, j => JobState.IsTerminal(j.State));
-        Assert.Contains("no Continue within 10 minutes", timedOut.Message);
+        Assert.Contains("no Continue in time", timedOut.Message);
         Assert.Single(slowSink.Jobs);
     }
 

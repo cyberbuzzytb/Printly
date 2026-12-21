@@ -2,7 +2,7 @@
 
 # Printly
 
-Free, open-source AirPrint server by MiniTools.Team. Turn any printer connected to your Windows PC, Linux PC, or Linux based machine into an AirPrint printer for iPhone and iPad, no drivers needed.
+Free, open-source AirPrint server by MiniTools.Team. Turn any printer connected to your Windows PC, Linux PC, or Linux based machine into an AirPrint printer for iPhone, iPad and Android, with no apps or drivers needed on your phone.
 
 Android phones can print to it too. Documents stay on your PC and local network: no account, subscription, or cloud printing service.
 
@@ -27,7 +27,7 @@ The small Printly icon in the notification area gives quick controls: **Open set
 - set per-printer defaults for paper size, color, one/two-sided, quality and copies (choices made on the phone always win);
 - rename a printer and set its location as phones see them (for example "Kitchen printer"); renaming never breaks phones that already added it;
 - turn on **Save as PDF**, a printer that saves what you print from your phone into a folder on this PC (default `C:\Users\Public\Documents\Printly`; pick a OneDrive, Dropbox or Google Drive folder to sync it). It is off until you turn it on. Anyone with an account on the PC can open files in the default Public folder, so choose a private folder if that matters;
-- turn on **two-sided by hand** for printers that can't print both sides themselves: phones then offer two-sided printing, Printly prints the fronts and waits until they are really out of the printer (it shows when the printer is offline or out of paper). Then it asks you to turn the stack over and press **Continue**: a window comes up on the PC, or use the tray menu, the settings page, or your phone. On an iPhone, open the address shown in the settings page (like `http://yourpc.local:631/flip`) once and add it to your Home Screen; the Continue button appears there when the fronts are done. The backs are skipped if nobody continues within 10 minutes. Two options fix the page order and direction for your printer;
+- turn on **two-sided by hand** (alpha: experimental, may not work with every printer yet) for printers that can't print both sides themselves: phones then offer two-sided printing. If the PC has the printer maker's driver with its own two-sided guide (HP's drivers show a flip picture and a Continue button, and some printers ask you to press their button), Printly prints two-sided jobs from your desktop so that guide appears on the PC, exactly like printing from a Windows app. Otherwise, or when nobody is signed in, Printly prints the fronts and waits until they are really out of the printer (it shows when the printer is offline or out of paper). Then it asks you to turn the stack over and press **Continue**: a flip page with a picture opens on the PC, and you can also continue from the tray menu, the settings page, or your phone. On an iPhone, open the address shown in the settings page (like `http://yourpc.local:631/flip`) once and add it to your Home Screen; the Continue button appears there when the fronts are done. There is no time limit: the job waits until you press Continue or Cancel. Two options fix the page order and direction for your printer;
 - see recent jobs, download the print history as CSV, copy a diagnostics report for bug reports, and read the protocol log.
 
 Paper sizes, color and duplex options reflect what the Windows driver reports. Settings live in `%ProgramData%\Printly\settings.json`; Windows printer defaults are not modified.

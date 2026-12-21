@@ -59,9 +59,30 @@ internal sealed class CupsPlatform : IPrinterPlatform
                 IsVirtual: device.StartsWith("cups-pdf:", StringComparison.OrdinalIgnoreCase) || device.StartsWith("file:", StringComparison.OrdinalIgnoreCase) || (type & 0x0001) != 0,
                 IsConnection: (type & 0x0002) != 0,
                 media,
-                defaultMedia) { Native = new CupsQueue(formats.Contains("image/urf"), formats.Contains("image/pwg-raster")) });
+                defaultMedia)
+            {
+                Native = new CupsQueue(formats.Contains("image/urf"), formats.Contains("image/pwg-raster")),
+                DriverAdvice = DriverAdvice(Get("printer-make-and-model") ?? "", device),
+            });
         }
         return result.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>HP printers need HPLIP's driver for reliable printing; other queues only get a hint when CUPS uses a generic or raw driver.</summary>
+    internal static string? DriverAdvice(string makeAndModel, string device)
+    {
+        if (device.StartsWith("cups-pdf:", StringComparison.OrdinalIgnoreCase) || device.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return null;
+        bool hp = makeAndModel.StartsWith("HP ", StringComparison.OrdinalIgnoreCase) || makeAndModel.Contains("Hewlett", StringComparison.OrdinalIgnoreCase)
+            || device.StartsWith("hp:", StringComparison.OrdinalIgnoreCase) || device.Contains("HP%20", StringComparison.OrdinalIgnoreCase);
+        bool hplip = makeAndModel.Contains("hpcups", StringComparison.OrdinalIgnoreCase) || makeAndModel.Contains("hplip", StringComparison.OrdinalIgnoreCase)
+            || makeAndModel.Contains("hpijs", StringComparison.OrdinalIgnoreCase) || device.StartsWith("hp:", StringComparison.OrdinalIgnoreCase);
+        bool generic = makeAndModel.Length == 0 || makeAndModel.Contains("Generic", StringComparison.OrdinalIgnoreCase) || makeAndModel.Contains("Local Raw", StringComparison.OrdinalIgnoreCase)
+            || makeAndModel.Contains("Raw Queue", StringComparison.OrdinalIgnoreCase);
+        bool driverless = makeAndModel.Contains("driverless", StringComparison.OrdinalIgnoreCase) || makeAndModel.Contains("IPP Everywhere", StringComparison.OrdinalIgnoreCase);
+        if (driverless) return null; // the printer itself speaks IPP; no driver needed
+        if (hp && !hplip)
+            return "Required: install HPLIP, HP's printer driver for Linux (for example: sudo apt install hplip), then set this printer up again with hp-setup. Without it, this HP printer may print badly or not at all.";
+        return generic ? "CUPS is using a generic driver for this printer. Install the printer maker's Linux driver (or use a driverless IPP Everywhere queue) for the best results. Phones never need a driver." : null;
     }
 
     private static string StatusText(int state, List<string> reasons, string? message)

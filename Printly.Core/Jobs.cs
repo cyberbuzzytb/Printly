@@ -112,6 +112,11 @@ public sealed class JobManager : IAsyncDisposable
     public FlipBoard Flips { get; } = new();
 
     /// <summary>Builds the LAN address of the "Continue" page for a waiting job; set by the server once it knows its port.</summary>
+    /// <summary>
+    /// Prints a job from the signed-in user's desktop (Windows tray helper). Returns false when no desktop took the job.
+    /// </summary>
+    public Func<PrintJobRequest, CancellationToken, Task<bool>>? DesktopPrint { get; set; }
+
     public Func<string, string>? FlipUrl { get; set; }
 
     public JobManager(IPrintSink sink, Func<long> clock, int firstJobId = 1)
@@ -171,9 +176,12 @@ public sealed class JobManager : IAsyncDisposable
                 try
                 {
                     if (document is null || document.Length == 0) throw new InvalidDataException("The job has no document data.");
-                    string done = job.Options.ManualDuplex && job.Options.Sides != "one-sided"
-                        ? await PrintByHandAsync(job, document, linked.Token)
-                        : await PrintOnceAsync(job, document, job.Options, linked.Token);
+                    bool twoSided = job.Options.Sides != "one-sided";
+                    string done = twoSided && job.Options.DriverFlipGuide && await PrintWithDriverGuideAsync(job, document, linked.Token) is { } guided
+                        ? guided
+                        : twoSided && job.Options.ManualDuplex
+                            ? await PrintByHandAsync(job, document, linked.Token)
+                            : await PrintOnceAsync(job, document, job.Options, linked.Token);
                     job.Finish(JobState.Completed, "job-completed-successfully", done, clock());
                     Changed?.Invoke(new(job, done));
                 }
@@ -206,7 +214,24 @@ public sealed class JobManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// Two-sided printing on a one-sided printer: print the fronts, wait (up to 10 minutes) for the owner to put the
+    /// Prints through the signed-in desktop so the printer driver's own two-sided guide (its flip picture and
+    /// Continue button) appears on the PC's screen, exactly as when printing from a Windows app.
+    /// Returns null when no desktop helper is available, so Printly's own flip flow is used instead.
+    /// </summary>
+    private async Task<string?> PrintWithDriverGuideAsync(PrintJob job, byte[] document, CancellationToken token)
+    {
+        if (DesktopPrint is not { } desktop) return null;
+        void Status(string message) { job.Progress(message); Changed?.Invoke(new(job, message)); }
+        var request = new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, job.Options)
+        {
+            Report = new() { WaitUntilPrinted = true, Status = Status },
+        };
+        if (!await desktop(request, token)) return null;
+        return request.Report.Printed ? "Printed both sides" : "Sent to the printer (both sides)";
+    }
+
+    /// <summary>
+    /// Two-sided printing on a one-sided printer: print the fronts, wait (with no time limit unless one is set) for the owner to put the
     /// stack back in, then print the backs. Other jobs for this printer wait, since the paper tray is in use.
     /// </summary>
     private async Task<string> PrintByHandAsync(PrintJob job, byte[] document, CancellationToken token)
@@ -227,7 +252,7 @@ public sealed class JobManager : IAsyncDisposable
         Changed?.Invoke(new(job, "Waiting for you to flip the pages"));
         var decision = await Flips.WaitAsync(flip, token);
         if (decision != FlipDecision.Continue)
-            return decision == FlipDecision.Cancel ? "Printed the front sides only (backs canceled)" : "Printed the front sides only (no Continue within 10 minutes)";
+            return decision == FlipDecision.Cancel ? "Printed the front sides only (backs canceled)" : "Printed the front sides only (no Continue in time)";
 
         Status("Printing the back sides");
         var backs = fronts with { Options = job.Options with { Pass = DuplexPass.Backs }, Report = new() { WaitUntilPrinted = true, Status = Status } };

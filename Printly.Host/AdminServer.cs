@@ -102,6 +102,7 @@ public sealed class AdminServer(PrintlyController controller, AppPaths paths) : 
             switch (head.Method, path)
             {
                 case ("GET", "/api/state"):
+                    if (head.Headers.GetValueOrDefault("x-printly-client", "") == "tray") controller.Desktop.Seen();
                     return Json(JsonSerializer.SerializeToUtf8Bytes(await controller.GetStateAsync(), PrintlyJson.Default.StateView));
                 case ("POST", "/api/sharing"):
                     var sharing = JsonSerializer.Deserialize(body, PrintlyJson.Default.SharingRequest) ?? throw new JsonException();
@@ -115,6 +116,30 @@ public sealed class AdminServer(PrintlyController controller, AppPaths paths) : 
                     var folder = JsonSerializer.Deserialize(body, PrintlyJson.Default.SaveFolderUpdate) ?? throw new JsonException();
                     string? folderProblem = await controller.UpdateSaveFolderAsync(folder);
                     return folderProblem is null ? (204, "text/plain", []) : Text(400, folderProblem);
+                case ("POST", "/api/handoff/claim"):
+                    var claim = JsonSerializer.Deserialize(body, PrintlyJson.Default.HandoffClaim) ?? throw new JsonException();
+                    return controller.Desktop.Claim(claim.Id) ? (204, "text/plain", []) : Text(404, "That job was already taken or canceled.");
+                case ("GET", _) when path.StartsWith("/api/handoff/", StringComparison.Ordinal):
+                {
+                    string[] parts = path["/api/handoff/".Length..].Split('/');
+                    if (controller.Desktop.Find(parts[0]) is not { } handoff) return Text(404, "No such job.");
+                    handoff.Touch();
+                    if (parts.Length == 2 && parts[1] == "state") return Json(JsonSerializer.SerializeToUtf8Bytes(new HandoffState(handoff.Canceled), PrintlyJson.Default.HandoffState));
+                    var r = handoff.Request;
+                    return Json(JsonSerializer.SerializeToUtf8Bytes(new HandoffJob(r.JobId, r.PrinterName, r.JobName, r.UserName, r.Format, r.Options, r.Document), PrintlyJson.Default.HandoffJob));
+                }
+                case ("POST", _) when path.StartsWith("/api/handoff/", StringComparison.Ordinal):
+                {
+                    string[] parts = path["/api/handoff/".Length..].Split('/');
+                    if (parts.Length != 2) return Text(404, "Not found.");
+                    bool ok = parts[1] switch
+                    {
+                        "status" => controller.Desktop.Status(parts[0], (JsonSerializer.Deserialize(body, PrintlyJson.Default.HandoffStatus) ?? throw new JsonException()).Message),
+                        "done" => controller.Desktop.Complete(parts[0], JsonSerializer.Deserialize(body, PrintlyJson.Default.HandoffResult) ?? throw new JsonException()),
+                        _ => false,
+                    };
+                    return ok ? (204, "text/plain", []) : Text(404, "No such job.");
+                }
                 case ("POST", "/api/flip"):
                     var flip = JsonSerializer.Deserialize(body, PrintlyJson.Default.FlipRequest) ?? throw new JsonException();
                     return controller.AnswerFlip(flip) ? (204, "text/plain", []) : Text(404, "That job is no longer waiting.");

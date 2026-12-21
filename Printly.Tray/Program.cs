@@ -117,7 +117,7 @@ internal static unsafe class Program
         if (s is null || !s.Reachable) return;
         foreach (var job in s.Jobs)
         {
-            bool finished = job.State.StartsWith("Sent", StringComparison.Ordinal) || job.State.StartsWith("Failed", StringComparison.Ordinal);
+            bool finished = job.State.StartsWith("Sent", StringComparison.Ordinal) || job.State.StartsWith("Printed", StringComparison.Ordinal) || job.State.StartsWith("Failed", StringComparison.Ordinal);
             if (!finished || !seenJobs.Add(job.Key)) continue;
             if (!primed) continue;
             if (job.State.StartsWith("Failed", StringComparison.Ordinal)) Balloon("Printing failed", $"{job.Name} on {job.Printer}: {job.State[7..].Trim()}", NIIF_ERROR);
@@ -131,10 +131,38 @@ internal static unsafe class Program
             if (!announcedFlips.Add(flip.Code)) continue;
             balloonFlip = flip;
             Balloon("Flip the pages", $"The fronts of {flip.Name} are printed. Turn the stack over, put it back in the tray, then click here to print the backs.", NIIF_INFO);
-            // Notifications can be switched off or hidden by Focus, so also ask in a window that comes to the front.
-            if (askingFlip is null) AskFlip(flip);
+            // Notifications can be switched off or hidden by Focus, so also show the flip page (with its picture) on screen,
+            // or at least a window that comes to the front.
+            if (!OpenFlipPage(s) && askingFlip is null) AskFlip(flip);
         }
+        foreach (string id in s.Handoffs)
+            if (startedHandoffs.Add(id)) StartDesktopPrint(id);
     }
+
+    private static readonly HashSet<string> startedHandoffs = [];
+
+    /// <summary>
+    /// Prints a job the service handed over, from this desktop, so the printer driver's own windows (such as HP's
+    /// two-sided flip guide) appear here. The service exe does the printing; it claims the job itself, so only one
+    /// signed-in user's helper prints it.
+    /// </summary>
+    private static void StartDesktopPrint(string id)
+    {
+        if (id.Length is 0 or > 64 || !id.All(char.IsAsciiLetterOrDigit)) return;
+        string exe = Path.Combine(AppContext.BaseDirectory, "PrintlyService.exe");
+        if (!File.Exists(exe)) return;
+        try
+        {
+            var start = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory };
+            start.ArgumentList.Add("--print-handoff");
+            start.ArgumentList.Add(id);
+            Process.Start(start)?.Dispose();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { Debug.WriteLine(ex); }
+    }
+
+    private static bool OpenFlipPage(ServiceState s) =>
+        s.IppPort > 0 && ShellExecute(0, "open", $"http://localhost:{s.IppPort}/flip", null, null, SW_SHOWNORMAL) > 32;
 
     private const string FlipDialogTitle = "Printly: flip the pages";
     private static TrayFlip? askingFlip;
@@ -192,7 +220,7 @@ internal static unsafe class Program
                 AppendMenu(menu, MF_STRING | MF_GRAYED, 0, Tooltip());
                 AppendMenu(menu, MF_SEPARATOR, 0, null);
                 for (int i = 0; i < fresh.Flips.Count; i++)
-                    AppendMenu(menu, MF_STRING, CmdFlipBase + i, Escape($"Continue two-sided: {fresh.Flips[i].Name}"));
+                    AppendMenu(menu, MF_STRING, CmdFlipBase + i, Escape($"Continue two-sided (alpha): {fresh.Flips[i].Name}"));
                 if (fresh.Flips.Count > 0) AppendMenu(menu, MF_SEPARATOR, 0, null);
                 AppendMenu(menu, MF_STRING | MF_DEFAULT, CmdSettings, "Open settings");
                 AppendMenu(menu, MF_STRING, fresh.SharingEnabled ? CmdStop : CmdStart, fresh.SharingEnabled ? "Stop sharing" : "Start sharing");
@@ -295,6 +323,7 @@ internal static unsafe class Program
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{endpoint.Value.Port}/api/state");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.Value.Token);
+            request.Headers.Add("X-Printly-Client", "tray");
             using var response = Http.Send(request);
             if (!response.IsSuccessStatusCode) return ServiceState.Unreachable;
             using var doc = JsonDocument.Parse(response.Content.ReadAsStream());
@@ -337,8 +366,9 @@ internal sealed partial class TrayJson : System.Text.Json.Serialization.JsonSeri
 internal sealed record TrayPrinter(string Name, bool Shared);
 internal sealed record TrayJob(string Key, string Name, string Printer, string State);
 
-internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Running, string? Error, IReadOnlyList<TrayPrinter> Printers, IReadOnlyList<TrayJob> Jobs, string? SaveFolder = null, IReadOnlyList<TrayFlip>? PendingFlips = null)
+internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Running, string? Error, IReadOnlyList<TrayPrinter> Printers, IReadOnlyList<TrayJob> Jobs, string? SaveFolder = null, IReadOnlyList<TrayFlip>? PendingFlips = null, int IppPort = 0, IReadOnlyList<string>? PendingHandoffs = null)
 {
+    public IReadOnlyList<string> Handoffs => PendingHandoffs ?? [];
     public IReadOnlyList<TrayFlip> Flips => PendingFlips ?? [];
     public static ServiceState Unreachable { get; } = new(false, false, false, null, [], []);
 
@@ -354,5 +384,9 @@ internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Ru
         root.TryGetProperty("saveFolder", out var f) && f.ValueKind == JsonValueKind.Object && f.GetProperty("enabled").GetBoolean() ? f.GetProperty("folder").GetString() : null,
         root.TryGetProperty("flips", out var flips) && flips.ValueKind == JsonValueKind.Array
             ? flips.EnumerateArray().Select(x => new TrayFlip(x.GetProperty("code").GetString() ?? "", x.GetProperty("name").GetString() ?? "", x.GetProperty("printer").GetString() ?? "")).ToList()
+            : null,
+        root.TryGetProperty("port", out var port) && port.ValueKind == JsonValueKind.Number ? port.GetInt32() : 0,
+        root.TryGetProperty("handoffs", out var handoffs) && handoffs.ValueKind == JsonValueKind.Array
+            ? handoffs.EnumerateArray().Select(x => x.GetString() ?? "").ToList()
             : null);
 }

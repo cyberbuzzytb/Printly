@@ -17,6 +17,12 @@ public sealed record PlatformPrinter(
 {
     /// <summary>Platform-specific data the print sink needs (for example Windows paper ids).</summary>
     public object? Native { get; init; }
+
+    /// <summary>The driver has its own on-screen guide for printing both sides by hand (see SharedPrinter.DriverFlipGuide).</summary>
+    public bool DriverFlipGuide { get; init; }
+
+    /// <summary>Advice when the queue uses a generic or missing driver, shown in settings. Null when the driver looks right.</summary>
+    public string? DriverAdvice { get; init; }
 }
 
 /// <summary>What an operating system provides: queue discovery and the last-hop printer.</summary>

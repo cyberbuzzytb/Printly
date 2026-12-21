@@ -71,7 +71,12 @@ internal static class WindowsPrinters
             IsVirtual(name, driver, port),
             (info.Attributes & Winspool.PRINTER_ATTRIBUTE_NETWORK) != 0 && (info.Attributes & Winspool.PRINTER_ATTRIBUTE_LOCAL) == 0,
             papers.Keys.ToArray(),
-            defaultMedia) { Native = papers };
+            defaultMedia)
+        {
+            Native = papers,
+            DriverFlipGuide = !IsVirtual(name, driver, port) && DriverGuides.HasFlipGuide(name, driver),
+            DriverAdvice = IsVirtual(name, driver, port) ? null : DriverGuides.Advice(driver),
+        };
     }
 
     /// <summary>Maps each catalog size the driver offers to the driver's DMPAPER id, matched by physical size.</summary>

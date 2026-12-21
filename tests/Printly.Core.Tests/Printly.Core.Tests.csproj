@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Printly.Core\Printly.Core.csproj" />
+    <ProjectReference Include="..\..\Printly.Host\Printly.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

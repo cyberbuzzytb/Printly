@@ -261,7 +261,7 @@ public sealed class IppHttpServer : IAsyncDisposable
                   .Append("When the front sides of a two-sided job have printed, a Continue button shows up here.</p><p class=\"hint\">This page checks again every few seconds.</p>");
             else
             {
-                sb.Append("<h1>Flip the pages</h1>");
+                sb.Append("<h1>Flip the pages</h1><p class=\"hint\">Two-sided printing by hand is an alpha feature.</p>");
                 foreach (var flip in waiting) AppendFlip(sb, flip, "/flip/" + flip.Code, waiting.Count > 1);
             }
         }
@@ -270,7 +270,7 @@ public sealed class IppHttpServer : IAsyncDisposable
             var flip = flips.Find(code);
             sb.Append("</head><body>");
             if (done is not null) sb.Append("<h1>").Append(done).Append("</h1><p><a href=\"/flip\">Back to the flip page</a></p>");
-            else if (flip is null) { status = 404; sb.Append("<h1>Nothing to continue</h1><p>This job already finished, was canceled, or waited more than 10 minutes.</p><p><a href=\"/flip\">Open the flip page</a></p>"); }
+            else if (flip is null) { status = 404; sb.Append("<h1>Nothing to continue</h1><p>This job already finished or was canceled.</p><p><a href=\"/flip\">Open the flip page</a></p>"); }
             else { sb.Append("<h1>Flip the pages</h1>"); AppendFlip(sb, flip, "", false); }
         }
         var page = Encoding.UTF8.GetBytes(sb.Append("</body></html>").ToString());
@@ -279,16 +279,32 @@ public sealed class IppHttpServer : IAsyncDisposable
         return keepAlive;
     }
 
+    /// <summary>The flip, drawn: printed stack, turned over sideways like a book page, back into the tray.</summary>
+    private const string FlipPicture =
+        "<svg viewBox=\"0 0 320 150\" role=\"img\" aria-label=\"Turn the printed stack over sideways, like a book page, and put it back in the tray\" style=\"width:100%;max-width:26em;display:block;margin:1em auto\">"
+        + "<defs><marker id=\"a\" viewBox=\"0 0 10 10\" refX=\"8\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0 0L10 5L0 10z\" fill=\"#0e7490\"/></marker></defs>"
+        + "<g font-family=\"system-ui,sans-serif\" font-size=\"11\" text-anchor=\"middle\" fill=\"currentColor\">"
+        + "<rect x=\"30\" y=\"20\" width=\"70\" height=\"96\" rx=\"4\" fill=\"#fff\" stroke=\"#555\"/>"
+        + "<path d=\"M42 36h46M42 48h46M42 60h36M42 72h46M42 84h30\" stroke=\"#0e7490\" stroke-width=\"3\"/>"
+        + "<text x=\"65\" y=\"108\" fill=\"#555\" font-size=\"9\">TOP \u2191 printed</text>"
+        + "<path d=\"M108 50 C 140 10, 180 10, 212 50\" fill=\"none\" stroke=\"#0e7490\" stroke-width=\"3\" marker-end=\"url(#a)\"/>"
+        + "<text x=\"160\" y=\"62\">turn over sideways</text><text x=\"160\" y=\"76\">(like a book page)</text>"
+        + "<rect x=\"220\" y=\"20\" width=\"70\" height=\"96\" rx=\"4\" fill=\"#e8e8e8\" stroke=\"#555\"/>"
+        + "<text x=\"255\" y=\"64\" fill=\"#555\">blank side</text><text x=\"255\" y=\"78\" fill=\"#555\">now showing</text>"
+        + "<text x=\"255\" y=\"108\" fill=\"#555\" font-size=\"9\">TOP \u2191 still at top</text>"
+        + "<text x=\"160\" y=\"140\">then load it like blank paper</text></g></svg>";
+
     private void AppendFlip(StringBuilder sb, PendingFlip flip, string action, bool several)
     {
         string printer = service.Routes.Values.FirstOrDefault(p => p.Name == flip.Printer)?.Title ?? flip.Printer;
         if (several) sb.Append("<section>");
         sb.Append("<p>The front sides of <b>").Append(WebUtility.HtmlEncode(flip.JobName)).Append("</b> are printed on <b>").Append(WebUtility.HtmlEncode(printer)).Append("</b>.</p>")
-          .Append("<ol><li>Take the printed stack out without changing its order.</li><li>Turn it over and put it back in the paper tray.</li><li>Press Continue.</li></ol>")
+          .Append(FlipPicture)
+          .Append("<ol><li>Take the printed stack out without changing its order.</li><li>Turn it over like a book page (sideways, along the long edge). Don't spin it around: the top stays at the top.</li><li>Put it back in the paper tray with the blank sides where a blank sheet's printing side goes, then press Continue.</li></ol>")
           .Append("<form method=\"post\"").Append(action.Length > 0 ? " action=\"" + action + "\"" : "").Append("><button class=\"go\" name=\"action\" value=\"continue\">Continue: print the back sides</button>")
           .Append("<button class=\"no\" name=\"action\" value=\"cancel\">Cancel the back sides</button></form>")
-          .Append("<p class=\"hint\">If nobody presses Continue by ").Append(flip.Expires.ToLocalTime().ToString("t", CultureInfo.CurrentCulture))
-          .Append(", the back sides are skipped.</p>");
+          .Append(flip.Expires == DateTimeOffset.MaxValue ? "<p class=\"hint\">Take your time: the job waits until you press Continue or Cancel.</p>"
+            : "<p class=\"hint\">If nobody presses Continue by " + flip.Expires.ToLocalTime().ToString("t", CultureInfo.CurrentCulture) + ", the back sides are skipped.</p>");
         if (several) sb.Append("</section>");
     }
 

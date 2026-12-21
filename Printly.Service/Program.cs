@@ -5,6 +5,9 @@ using Printly.Service;
 
 // PrintlyService.exe runs as the "Printly" Windows service (started before sign-in), or in a console
 // window for troubleshooting: PrintlyService.exe --console
+// PrintlyService.exe --print-handoff ID: started by the tray to print one job on the signed-in desktop.
+if (args is ["--print-handoff", var handoff]) return await DesktopPrintMode.RunAsync(handoff);
+
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { Args = args, ContentRootPath = AppContext.BaseDirectory });
 builder.Services.AddWindowsService(options => options.ServiceName = "Printly");
 builder.Services.AddPrintly(new AppPaths(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Printly"))
@@ -19,3 +22,4 @@ builder.Services.Configure<HostOptions>(options =>
     options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
 });
 await builder.Build().RunAsync();
+return 0;

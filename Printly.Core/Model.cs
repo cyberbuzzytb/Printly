@@ -50,6 +50,12 @@ public sealed record SharedPrinter
     public bool BacksReversed { get; init; } = true;
     /// <summary>Manual two-sided: turn the back sides upside down (for printers that feed the flipped stack the other way).</summary>
     public bool BacksRotated { get; init; }
+
+    /// <summary>
+    /// The printer's own driver walks the owner through two-sided printing on a one-sided printer (for example HP's
+    /// "print on both sides manually" window with a flip picture). It only shows on a signed-in desktop.
+    /// </summary>
+    public bool DriverFlipGuide { get; init; }
     /// <summary>PWG media names this queue accepts; the first entry is used if the default is missing.</summary>
     public IReadOnlyList<string> SupportedMedia { get; init; } = MediaCatalog.All.Select(m => m.Pwg).ToArray();
     public string DefaultMedia { get; init; } = MediaCatalog.FallbackPwg;
@@ -88,7 +94,8 @@ public sealed record PrintOptions(
     bool ManualDuplex = false,
     DuplexPass Pass = DuplexPass.All,
     bool BacksReversed = true,
-    bool BacksRotated = false);
+    bool BacksRotated = false,
+    bool DriverFlipGuide = false);
 
 /// <summary>Which sides a print pass covers when two-sided printing is done by hand.</summary>
 public enum DuplexPass { All, Fronts, Backs }

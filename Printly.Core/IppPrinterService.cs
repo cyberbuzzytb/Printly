@@ -332,7 +332,7 @@ public sealed class IppPrinterService
 
         substituted = changed;
         return new PrintOptions(copies, sides, color, media, orientation, quality, scaling, ranges,
-            ManualDuplex: printer.ManualDuplex, BacksReversed: printer.BacksReversed, BacksRotated: printer.BacksRotated);
+            ManualDuplex: printer.ManualDuplex, BacksReversed: printer.BacksReversed, BacksRotated: printer.BacksRotated, DriverFlipGuide: printer.DriverFlipGuide);
     }
 
     private static void UnsupportedValue(IppMessage response, string name, IppValue value) => response.Group(IppTag.UnsupportedGroup).Add(name, value);

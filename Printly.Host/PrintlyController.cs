@@ -42,10 +42,14 @@ public sealed class PrintlyController : BackgroundService
         spool = Path.Combine(paths.Data, "spool");
         history = new JobHistory(paths.Data);
         settings = store.Load();
+        Desktop = new DesktopHandoffs(Log);
         CleanSpool();
     }
 
     public void Log(string message) => log.Write(message);
+
+    /// <summary>Jobs handed to the tray helper so they print from the signed-in desktop.</summary>
+    public DesktopHandoffs Desktop { get; }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -119,6 +123,7 @@ public sealed class PrintlyController : BackgroundService
                 DisplayName = saved.DisplayName,
                 IsDuplex = printer.IsDuplex && saved.AllowTwoSided || saved.ManualTwoSided,
                 ManualDuplex = saved.ManualTwoSided,
+                DriverFlipGuide = printer.DriverFlipGuide,
                 BacksReversed = saved.BacksReversed,
                 BacksRotated = saved.BacksRotated,
                 SupportedMedia = media,
@@ -162,6 +167,7 @@ public sealed class PrintlyController : BackgroundService
         IPrintSink queues = platform.CreateSink(name => localPrinters.FirstOrDefault(p => p.Name == name), spool, Log);
         IPrintSink sink = new RoutingSink(queues, new FolderPrintSink(() => SaveFolderPath, Log));
         var candidate = new PrintlyServer(() => shared, sink, HostName, Log);
+        candidate.Printer.Jobs.DesktopPrint = Desktop.PrintAsync;
         candidate.Printer.Jobs.Changed += OnJobChanged;
         candidate.BonjourFaulted += ex => { error = "Bonjour advertising stopped: " + ex.Message; };
         try
@@ -263,11 +269,12 @@ public sealed class PrintlyController : BackgroundService
                 string route = routes.FirstOrDefault(r => r.Value.Name == p.Name).Key is { } key ? "/" + PrinterRoutes.Prefix + key : "";
                 return new PrinterView(p.Name, p.Driver, p.Location, p.Status, p.IsColor, p.IsDuplex, p.IsVirtual, p.IsConnection, s.Shared,
                     s.Media ?? p.DefaultMedia, choices, s.Copies, s.ColorMode ?? (p.IsColor ? "color" : "monochrome"), (p.IsDuplex && s.AllowTwoSided || s.ManualTwoSided) ? s.Sides ?? "one-sided" : "one-sided", s.Quality, route, s.AllowTwoSided,
-                    s.DisplayName, s.Location, InstanceName(p.Name, s.DisplayName), s.ManualTwoSided, s.BacksReversed, s.BacksRotated);
+                    s.DisplayName, s.Location, InstanceName(p.Name, s.DisplayName), s.ManualTwoSided, s.BacksReversed, s.BacksRotated,
+                    p.DriverFlipGuide, p.DriverAdvice);
             }).ToList();
             JobView[] jobs; lock (recentJobs) jobs = recentJobs.ToArray();
             return new StateView(typeof(PrintlyController).Assembly.GetName().Version?.ToString(3) ?? "", settings.SharingEnabled, server is not null,
-                HostName, server?.Port ?? 0, error, warning, printers, jobs, SaveFolderState(routes), Flips());
+                HostName, server?.Port ?? 0, error, warning, printers, jobs, SaveFolderState(routes), Flips(), Desktop.Waiting);
         }
         finally { gate.Release(); }
     }

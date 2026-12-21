@@ -84,7 +84,8 @@ public sealed record PrinterView(
     string Name, string Driver, string Location, string Status, bool IsColor, bool IsDuplex, bool IsVirtual, bool IsConnection,
     bool Shared, string Media, IReadOnlyList<MediaChoice> MediaChoices, int Copies, string ColorMode, string Sides, int Quality, string Path, bool AllowTwoSided,
     string? DisplayName, string? CustomLocation, string SharedAs,
-    bool ManualTwoSided, bool BacksReversed, bool BacksRotated);
+    bool ManualTwoSided, bool BacksReversed, bool BacksRotated,
+    bool DriverFlipGuide = false, string? DriverAdvice = null);
 
 public sealed record FlipView(string Code, int JobId, string Printer, string Name, string Url, DateTimeOffset Expires);
 
@@ -96,7 +97,8 @@ public sealed record JobView(int Id, string Printer, string Name, string User, s
 
 public sealed record StateView(
     string Version, bool SharingEnabled, bool Running, string Host, int Port, string? Error, string? Warning,
-    IReadOnlyList<PrinterView> Printers, IReadOnlyList<JobView> Jobs, SaveFolderView SaveFolder, IReadOnlyList<FlipView> Flips);
+    IReadOnlyList<PrinterView> Printers, IReadOnlyList<JobView> Jobs, SaveFolderView SaveFolder, IReadOnlyList<FlipView> Flips,
+    IReadOnlyList<string>? Handoffs = null);
 
 public sealed record SharingRequest(bool Enabled);
 
@@ -116,4 +118,9 @@ public sealed record AdminEndpoint(int Port, string Token);
 [JsonSerializable(typeof(AdminEndpoint))]
 [JsonSerializable(typeof(SaveFolderUpdate))]
 [JsonSerializable(typeof(FlipRequest))]
-internal sealed partial class PrintlyJson : JsonSerializerContext;
+[JsonSerializable(typeof(HandoffJob))]
+[JsonSerializable(typeof(HandoffResult))]
+[JsonSerializable(typeof(HandoffStatus))]
+[JsonSerializable(typeof(HandoffClaim))]
+[JsonSerializable(typeof(HandoffState))]
+public sealed partial class PrintlyJson : JsonSerializerContext;

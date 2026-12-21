@@ -14,8 +14,8 @@ public sealed record PendingFlip(string Code, int JobId, string Printer, string 
 /// </summary>
 public sealed class FlipBoard
 {
-    /// <summary>How long a job waits for Continue before skipping the back sides.</summary>
-    public TimeSpan Timeout { get; set; } = TimeSpan.FromMinutes(10);
+    /// <summary>How long a job waits for Continue before skipping the back sides. By default it waits until someone answers.</summary>
+    public TimeSpan Timeout { get; set; } = System.Threading.Timeout.InfiniteTimeSpan;
     private readonly ConcurrentDictionary<string, (PendingFlip Info, TaskCompletionSource<FlipDecision> Decision)> pending = new(StringComparer.Ordinal);
 
     public event Action? Changed;
@@ -31,8 +31,9 @@ public sealed class FlipBoard
         Changed?.Invoke();
         try
         {
-            var delay = flip.Expires - DateTimeOffset.Now;
-            var finished = await Task.WhenAny(tcs.Task, Task.Delay(delay > TimeSpan.Zero ? delay : TimeSpan.Zero, token));
+            var delay = flip.Expires == DateTimeOffset.MaxValue ? System.Threading.Timeout.InfiniteTimeSpan : flip.Expires - DateTimeOffset.Now;
+            if (delay != System.Threading.Timeout.InfiniteTimeSpan && delay < TimeSpan.Zero) delay = TimeSpan.Zero;
+            var finished = await Task.WhenAny(tcs.Task, Task.Delay(delay, token));
             token.ThrowIfCancellationRequested();
             return finished == tcs.Task ? tcs.Task.Result : FlipDecision.TimedOut;
         }
@@ -46,7 +47,7 @@ public sealed class FlipBoard
     public PendingFlip Open(int jobId, string printer, string jobName)
     {
         var now = DateTimeOffset.Now;
-        return new PendingFlip(NewCode(), jobId, printer, jobName, now, now + Timeout);
+        return new PendingFlip(NewCode(), jobId, printer, jobName, now, Timeout == System.Threading.Timeout.InfiniteTimeSpan ? DateTimeOffset.MaxValue : now + Timeout);
     }
 
     /// <summary>Answers a waiting job. Returns false when the code is unknown or already answered.</summary>

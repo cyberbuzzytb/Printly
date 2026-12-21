@@ -62,6 +62,17 @@ internal static partial class Winspool
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetJob(nint printer, uint jobId, int level, nint info, int command);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DRIVER_INFO_3
+    {
+        public uint cVersion;
+        public nint pName, pEnvironment, pDriverPath, pDataFile, pConfigFile, pHelpFile, pDependentFiles, pMonitorName, pDefaultDataType;
+    }
+
+    [LibraryImport("winspool.drv", EntryPoint = "GetPrinterDriverW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetPrinterDriver(nint printer, nint environment, int level, nint buffer, int size, out int needed);
+
     [LibraryImport("winspool.drv", EntryPoint = "GetPrinterW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetPrinter(nint printer, int level, nint buffer, int size, out int needed);

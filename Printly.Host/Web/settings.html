@@ -149,6 +149,7 @@
           p.shared ? el("div", { className: "sub", textContent: "Phones see: " + p.sharedAs }) : ""),
         el("span", { className: "spacer" }), tags,
         el("label", { className: "switch" }, toggle, el("span"))));
+    if (p.driverAdvice) card.append(el("div", { className: "banner warn", style: "margin-top:10px", textContent: p.driverAdvice }));
     if (p.shared) {
       const colors = p.isColor ? [["color", "Color"], ["monochrome", "Black & white"]] : [["monochrome", "Black & white"]];
       const twoSided = p.isDuplex && p.allowTwoSided || p.manualTwoSided;
@@ -169,7 +170,12 @@
         c.addEventListener("change", () => update(p.name, change(c.checked)));
         return el("label", { className: "row sub", style: "margin-top:10px; gap:8px" }, c, label);
       };
-      card.append(check(p.manualTwoSided, "Two-sided by hand: print the fronts, then you flip the stack and press Continue (on this PC, or on the phone)", v => ({ manualTwoSided: v })));
+      if (p.driverFlipGuide) {
+        card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "Two-sided (alpha, experimental): this printer's driver guides you through flipping the pages itself. Printly prints two-sided jobs from your desktop, so the driver's window with its flip picture appears on this PC's screen (or the printer asks you to press its button), just like printing from a Windows app. Someone has to be signed in to this PC." }));
+      }
+      card.append(check(p.manualTwoSided, p.driverFlipGuide
+        ? "Alpha: when nobody is signed in to this PC, use Printly's own flip page instead (print the fronts, flip the stack, press Continue on the phone)"
+        : "Two-sided by hand (alpha, experimental): print the fronts, then you flip the stack and press Continue (on this PC, or on the phone)", v => ({ manualTwoSided: v })));
       if (p.manualTwoSided) {
         card.append(el("div", { style: "margin-left:24px" },
           check(p.backsReversed, "Print the back sides last page first (right for most printers; try a 4-page document)", v => ({ backsReversed: v })),
@@ -180,7 +186,7 @@
         const allow = el("input", { type: "checkbox", checked: p.allowTwoSided });
         allow.addEventListener("change", () => update(p.name, { allowTwoSided: allow.checked }));
         card.append(el("label", { className: "row sub", style: "margin-top:12px; gap:8px" }, allow,
-          "Use this printer's own two-sided printing (turn off if it only pretends and asks you to flip pages)"));
+          p.driverFlipGuide ? "Offer two-sided printing to phones, using the printer driver's own two-sided printing" : "Use this printer's own two-sided printing (turn off if it only pretends and asks you to flip pages)"));
       }
       card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "These are defaults. Choices made on the phone win." }));
     }
@@ -202,7 +208,7 @@
       const answer = (proceed) => async () => { try { await api("/api/flip", { code: f.code, proceed }); toast(proceed ? "Printing the back sides" : "Back sides canceled"); } catch (x) { toast(x.message); } load(); };
       go.addEventListener("click", answer(true)); stop.addEventListener("click", answer(false));
       banners.append(el("div", { className: "banner warn" },
-        el("div", { textContent: "“" + f.name + "” on " + f.printer + ": the fronts are printed. Turn the stack over, put it back in the paper tray, then continue. Until " + new Date(f.expires).toLocaleTimeString() + "." }),
+        el("div", { textContent: "“" + f.name + "” on " + f.printer + ": the fronts are printed. Turn the stack over, put it back in the paper tray, then continue." + (new Date(f.expires).getFullYear() < 9000 ? " Until " + new Date(f.expires).toLocaleTimeString() + "." : "") }),
         el("div", { className: "row", style: "margin-top:8px" }, go, stop, el("span", { className: "sub", textContent: "On a phone: http://" + s.host + ":" + s.port + "/flip" }))));
     }
     const list = $("printers"); list.replaceChildren(...s.printers.map(renderPrinter));
