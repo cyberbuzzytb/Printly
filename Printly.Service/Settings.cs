@@ -1,0 +1,86 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Printly.Service;
+
+public sealed class PrinterSettings
+{
+    public string Name { get; set; } = "";
+    public bool Shared { get; set; }
+    public string? Media { get; set; }
+    public int Copies { get; set; } = 1;
+    public string? ColorMode { get; set; }
+    public string? Sides { get; set; }
+    public int Quality { get; set; } = 4;
+}
+
+public sealed class ServiceSettings
+{
+    public int Version { get; set; } = 1;
+    public bool SharingEnabled { get; set; } = true;
+    public List<PrinterSettings> Printers { get; set; } = [];
+}
+
+/// <summary>Settings in %ProgramData%\Printly, written atomically so a crash never leaves a half file.</summary>
+internal sealed class SettingsStore(string directory)
+{
+    private readonly object gate = new();
+    public string FilePath { get; } = Path.Combine(directory, "settings.json");
+
+    public ServiceSettings Load()
+    {
+        lock (gate)
+        {
+            try
+            {
+                if (!File.Exists(FilePath)) return new ServiceSettings();
+                return JsonSerializer.Deserialize(File.ReadAllText(FilePath), PrintlyJson.Default.ServiceSettings) ?? new ServiceSettings();
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            {
+                // Keep the unreadable file for diagnosis and start from defaults.
+                try { File.Copy(FilePath, FilePath + ".corrupt", true); } catch { }
+                return new ServiceSettings();
+            }
+        }
+    }
+
+    public void Save(ServiceSettings settings)
+    {
+        lock (gate)
+        {
+            Directory.CreateDirectory(directory);
+            string temp = FilePath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(settings, PrintlyJson.Default.ServiceSettings));
+            File.Move(temp, FilePath, overwrite: true);
+        }
+    }
+}
+
+// ---- Settings page API shapes ----
+
+public sealed record MediaChoice(string Pwg, string Label);
+
+public sealed record PrinterView(
+    string Name, string Driver, string Location, string Status, bool IsColor, bool IsDuplex, bool IsVirtual, bool IsConnection,
+    bool Shared, string Media, IReadOnlyList<MediaChoice> MediaChoices, int Copies, string ColorMode, string Sides, int Quality, string Path);
+
+public sealed record JobView(int Id, string Printer, string Name, string User, string State, string Message, DateTimeOffset Time);
+
+public sealed record StateView(
+    string Version, bool SharingEnabled, bool Running, string Host, int Port, string? Error, string? Warning,
+    IReadOnlyList<PrinterView> Printers, IReadOnlyList<JobView> Jobs);
+
+public sealed record SharingRequest(bool Enabled);
+
+public sealed record PrinterUpdate(string Name, bool? Shared, string? Media, int? Copies, string? ColorMode, string? Sides, int? Quality);
+
+public sealed record AdminEndpoint(int Port, string Token);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
+[JsonSerializable(typeof(ServiceSettings))]
+[JsonSerializable(typeof(StateView))]
+[JsonSerializable(typeof(SharingRequest))]
+[JsonSerializable(typeof(PrinterUpdate))]
+[JsonSerializable(typeof(AdminEndpoint))]
+internal sealed partial class PrintlyJson : JsonSerializerContext;

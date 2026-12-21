@@ -1,0 +1,280 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using static Printly.Tray.Native;
+
+namespace Printly.Tray;
+
+internal static unsafe class Program
+{
+    private const uint TrayMessage = WM_APP + 1, StateReady = WM_APP + 2;
+    private const int CmdSettings = 1, CmdStart = 2, CmdStop = 3, CmdRefresh = 4, CmdLogs = 5, CmdStartService = 6, CmdExit = 7, CmdPrinterBase = 100;
+    private static readonly string DataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Printly");
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(3) };
+    private static nint window, icon;
+    private static uint taskbarCreated;
+    private static volatile ServiceState? state;
+    private static int polling;
+    private static readonly HashSet<string> seenJobs = [];
+    private static bool primed;
+    private static readonly List<string> menuPrinters = [];
+
+    [STAThread]
+    private static int Main()
+    {
+        using var single = new Mutex(true, @"Local\Printly.Tray", out bool first);
+        if (!first) { OpenSettings(); return 0; }
+
+        nint instance = GetModuleHandle(0);
+        fixed (char* className = "PrintlyTrayWindow")
+        {
+            var wc = new WNDCLASSEXW { cbSize = (uint)sizeof(WNDCLASSEXW), lpfnWndProc = &WndProc, hInstance = instance, lpszClassName = className };
+            if (RegisterClassEx(wc) == 0) return 1;
+        }
+        window = CreateWindowEx(0, "PrintlyTrayWindow", "Printly", 0, 0, 0, 0, 0, -3 /* HWND_MESSAGE */, 0, instance, 0);
+        if (window == 0) return 2;
+        taskbarCreated = RegisterWindowMessage("TaskbarCreated");
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "printly.ico");
+        icon = File.Exists(iconPath) ? LoadImage(0, iconPath, IMAGE_ICON, GetSystemMetrics(49), GetSystemMetrics(50), LR_LOADFROMFILE) : 0;
+        AddIcon();
+        SetTimer(window, 1, 5000, 0);
+        Poll();
+
+        while (GetMessage(out var msg, 0, 0, 0) > 0) { TranslateMessage(msg); DispatchMessage(msg); }
+        RemoveIcon();
+        return 0;
+    }
+
+    [UnmanagedCallersOnly]
+    private static nint WndProc(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
+        try
+        {
+            if (msg == TrayMessage)
+            {
+                uint evt = (uint)(lParam & 0xFFFF);
+                if (evt is WM_LBUTTONDBLCLK) OpenSettings();
+                else if (evt is WM_RBUTTONUP or WM_CONTEXTMENU or WM_LBUTTONUP or NIN_SELECT or NIN_KEYSELECT) ShowMenu();
+                return 0;
+            }
+            if (msg == StateReady) { UpdateTooltipAndNotify(); return 0; }
+            if (msg == WM_TIMER) { Poll(); return 0; }
+            if (msg == taskbarCreated && taskbarCreated != 0) { AddIcon(); return 0; } // Explorer restarted
+            if (msg == WM_DESTROY) { PostQuitMessage(0); return 0; }
+        }
+        catch (Exception ex) { Debug.WriteLine(ex); }
+        return DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    // ---------- Notification icon ----------
+
+    private static NOTIFYICONDATAW IconData(uint flags)
+    {
+        var data = new NOTIFYICONDATAW { cbSize = (uint)sizeof(NOTIFYICONDATAW), hWnd = window, uID = 1, uFlags = flags, uCallbackMessage = TrayMessage, hIcon = icon, uVersion = 4 };
+        Copy(Tooltip(), data.szTip, 128);
+        return data;
+    }
+
+    private static void AddIcon()
+    {
+        var data = IconData(NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP);
+        Shell_NotifyIcon(NIM_ADD, ref data);
+        Shell_NotifyIcon(NIM_SETVERSION, ref data);
+    }
+
+    private static void RemoveIcon() { var data = IconData(0); Shell_NotifyIcon(NIM_DELETE, ref data); }
+
+    private static string Tooltip()
+    {
+        var s = state;
+        if (s is null) return "Printly";
+        if (!s.Reachable) return "Printly: service not running";
+        if (s.Error is not null) return "Printly: problem, open settings";
+        if (!s.SharingEnabled) return "Printly: sharing is off";
+        int shared = s.Printers.Count(p => p.Shared);
+        return s.Running ? $"Printly: sharing {shared} printer{(shared == 1 ? "" : "s")}" : "Printly: waiting for a printer";
+    }
+
+    private static void Balloon(string title, string text, uint kind)
+    {
+        var data = IconData(NIF_INFO);
+        Copy(title, data.szInfoTitle, 64);
+        Copy(text, data.szInfo, 256);
+        data.dwInfoFlags = kind;
+        Shell_NotifyIcon(NIM_MODIFY, ref data);
+    }
+
+    private static void UpdateTooltipAndNotify()
+    {
+        var data = IconData(NIF_TIP | NIF_SHOWTIP);
+        Shell_NotifyIcon(NIM_MODIFY, ref data);
+        var s = state;
+        if (s is null || !s.Reachable) return;
+        foreach (var job in s.Jobs)
+        {
+            bool finished = job.State.StartsWith("Sent", StringComparison.Ordinal) || job.State.StartsWith("Failed", StringComparison.Ordinal);
+            if (!finished || !seenJobs.Add(job.Key)) continue;
+            if (!primed) continue;
+            if (job.State.StartsWith("Failed", StringComparison.Ordinal)) Balloon("Printing failed", $"{job.Name} on {job.Printer}: {job.State[7..].Trim()}", NIIF_ERROR);
+            else Balloon("Printed", $"{job.Name} was sent to {job.Printer}.", NIIF_INFO);
+        }
+        primed = true;
+    }
+
+    // ---------- Menu ----------
+
+    private static void ShowMenu()
+    {
+        var fresh = Fetch(); // short, so the menu reflects the current state
+        state = fresh;
+        nint menu = CreatePopupMenu();
+        try
+        {
+            menuPrinters.Clear();
+            if (!fresh.Reachable)
+            {
+                AppendMenu(menu, MF_STRING | MF_GRAYED, 0, "Printly service is not running");
+                AppendMenu(menu, MF_STRING | MF_DEFAULT, CmdStartService, "Start Printly service…");
+            }
+            else
+            {
+                AppendMenu(menu, MF_STRING | MF_GRAYED, 0, Tooltip());
+                AppendMenu(menu, MF_SEPARATOR, 0, null);
+                AppendMenu(menu, MF_STRING | MF_DEFAULT, CmdSettings, "Open settings");
+                AppendMenu(menu, MF_STRING, fresh.SharingEnabled ? CmdStop : CmdStart, fresh.SharingEnabled ? "Stop sharing" : "Start sharing");
+                nint printers = CreatePopupMenu();
+                foreach (var printer in fresh.Printers)
+                {
+                    menuPrinters.Add(printer.Name);
+                    AppendMenu(printers, MF_STRING | (printer.Shared ? MF_CHECKED : 0), CmdPrinterBase + menuPrinters.Count - 1, Escape(printer.Name));
+                }
+                if (fresh.Printers.Count == 0) AppendMenu(printers, MF_STRING | MF_GRAYED, 0, "No printers found");
+                AppendMenu(menu, MF_POPUP, printers, "Shared printers");
+                AppendMenu(menu, MF_STRING, CmdRefresh, "Refresh printers");
+            }
+            AppendMenu(menu, MF_STRING, CmdLogs, "Open log folder");
+            AppendMenu(menu, MF_SEPARATOR, 0, null);
+            AppendMenu(menu, MF_STRING, CmdExit, "Exit (sharing keeps running)");
+
+            GetCursorPos(out var point);
+            SetForegroundWindow(window);
+            int command = TrackPopupMenuEx(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, point.X, point.Y, window, 0);
+            Run(command);
+        }
+        finally { DestroyMenu(menu); }
+    }
+
+    private static string Escape(string text) => text.Replace("&", "&&", StringComparison.Ordinal);
+
+    private static void Run(int command)
+    {
+        switch (command)
+        {
+            case CmdSettings: OpenSettings(); break;
+            case CmdStart: Post("/api/sharing", "{\"enabled\":true}"); break;
+            case CmdStop: Post("/api/sharing", "{\"enabled\":false}"); break;
+            case CmdRefresh: Post("/api/refresh", "{}"); break;
+            case CmdLogs: ShellExecute(0, "open", DataDirectory, null, null, SW_SHOWNORMAL); break;
+            case CmdStartService: ShellExecute(0, "runas", Path.Combine(Environment.SystemDirectory, "sc.exe"), "start Printly", null, 0); break;
+            case CmdExit: RemoveIcon(); PostQuitMessage(0); break;
+            case >= CmdPrinterBase when command - CmdPrinterBase < menuPrinters.Count:
+                string name = menuPrinters[command - CmdPrinterBase];
+                bool shared = state?.Printers.FirstOrDefault(p => p.Name == name)?.Shared ?? false;
+                Post("/api/printer", JsonSerializer.Serialize(new PrinterToggle(name, !shared), TrayJson.Default.PrinterToggle));
+                break;
+        }
+        if (command != 0) { Thread.Sleep(150); Poll(); }
+    }
+
+    private static void OpenSettings()
+    {
+        var endpoint = Endpoint();
+        if (endpoint is null) { MessageBox(0, "The Printly service is not running. Right-click the Printly icon and choose Start Printly service.", "Printly", MB_OK | MB_ICONWARNING); return; }
+        ShellExecute(0, "open", $"http://127.0.0.1:{endpoint.Value.Port}/#token={endpoint.Value.Token}", null, null, SW_SHOWNORMAL);
+    }
+
+    // ---------- Service API ----------
+
+    private static (int Port, string Token)? Endpoint()
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(DataDirectory, "admin.json")));
+            return (doc.RootElement.GetProperty("port").GetInt32(), doc.RootElement.GetProperty("token").GetString() ?? "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException) { return null; }
+    }
+
+    private static void Poll()
+    {
+        if (Interlocked.Exchange(ref polling, 1) == 1) return;
+        Task.Run(() =>
+        {
+            try { state = Fetch(); PostMessage(window, StateReady, 0, 0); }
+            finally { Volatile.Write(ref polling, 0); }
+        });
+    }
+
+    private static ServiceState Fetch()
+    {
+        var endpoint = Endpoint();
+        if (endpoint is null) return ServiceState.Unreachable;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{endpoint.Value.Port}/api/state");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.Value.Token);
+            using var response = Http.Send(request);
+            if (!response.IsSuccessStatusCode) return ServiceState.Unreachable;
+            using var doc = JsonDocument.Parse(response.Content.ReadAsStream());
+            return ServiceState.From(doc.RootElement);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException or KeyNotFoundException or InvalidOperationException)
+        {
+            return ServiceState.Unreachable;
+        }
+    }
+
+    private static void Post(string path, string json)
+    {
+        var endpoint = Endpoint();
+        if (endpoint is null) return;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{endpoint.Value.Port}{path}") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.Value.Token);
+            using var response = Http.Send(request);
+            if (!response.IsSuccessStatusCode)
+                MessageBox(0, new StreamReader(response.Content.ReadAsStream()).ReadToEnd(), "Printly", MB_OK | MB_ICONWARNING);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            MessageBox(0, "Printly could not reach its service: " + ex.Message, "Printly", MB_OK | MB_ICONWARNING);
+        }
+    }
+}
+
+internal sealed record PrinterToggle(string Name, bool Shared);
+
+[System.Text.Json.Serialization.JsonSourceGenerationOptions(PropertyNamingPolicy = System.Text.Json.Serialization.JsonKnownNamingPolicy.CamelCase)]
+[System.Text.Json.Serialization.JsonSerializable(typeof(PrinterToggle))]
+internal sealed partial class TrayJson : System.Text.Json.Serialization.JsonSerializerContext;
+
+internal sealed record TrayPrinter(string Name, bool Shared);
+internal sealed record TrayJob(string Key, string Name, string Printer, string State);
+
+internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Running, string? Error, IReadOnlyList<TrayPrinter> Printers, IReadOnlyList<TrayJob> Jobs)
+{
+    public static ServiceState Unreachable { get; } = new(false, false, false, null, [], []);
+
+    public static ServiceState From(JsonElement root) => new(
+        true,
+        root.GetProperty("sharingEnabled").GetBoolean(),
+        root.GetProperty("running").GetBoolean(),
+        root.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null,
+        root.GetProperty("printers").EnumerateArray().Select(p => new TrayPrinter(p.GetProperty("name").GetString() ?? "", p.GetProperty("shared").GetBoolean())).ToList(),
+        root.GetProperty("jobs").EnumerateArray().Select(j => new TrayJob(
+            j.GetProperty("printer").GetString() + "#" + j.GetProperty("id").GetInt32(),
+            j.GetProperty("name").GetString() ?? "", j.GetProperty("printer").GetString() ?? "", j.GetProperty("state").GetString() ?? "")).ToList());
+}

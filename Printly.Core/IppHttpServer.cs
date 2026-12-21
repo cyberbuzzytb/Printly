@@ -209,12 +209,12 @@ public sealed class IppHttpServer : IAsyncDisposable
         return sb.Append("</ul></body></html>").ToString();
     }
 
-    private static async Task DrainAsync(NetworkStream stream, HttpRequestHead head, CancellationToken token)
+    public static async Task DrainAsync(Stream stream, HttpRequestHead head, CancellationToken token)
     {
         if (head.Chunked || head.ContentLength > 0) await ReadBodyAsync(stream, head, 1024 * 1024, token);
     }
 
-    internal static async Task<byte[]> ReadBodyAsync(Stream stream, HttpRequestHead head, long limit, CancellationToken token)
+    public static async Task<byte[]> ReadBodyAsync(Stream stream, HttpRequestHead head, long limit, CancellationToken token)
     {
         if (head.Chunked) return await ReadChunkedAsync(stream, limit, token);
         long length = head.ContentLength ?? 0;
@@ -272,7 +272,7 @@ public sealed class IppHttpServer : IAsyncDisposable
     }
 
     /// <summary>Reads a request line and headers. Returns null when the peer closed the connection cleanly between requests.</summary>
-    internal static async Task<HttpRequestHead?> ReadHeadAsync(Stream stream, CancellationToken token)
+    public static async Task<HttpRequestHead?> ReadHeadAsync(Stream stream, CancellationToken token)
     {
         var buffer = new byte[MaxHeaderBytes];
         int length = 0;
@@ -294,9 +294,9 @@ public sealed class IppHttpServer : IAsyncDisposable
         return HttpRequestHead.Parse(Encoding.Latin1.GetString(buffer, 0, length));
     }
 
-    private static async Task WriteResponseAsync(Stream stream, int status, string contentType, byte[] body, bool keepAlive, CancellationToken token, int? contentLength = null, string extraHeaders = "")
+    public static async Task WriteResponseAsync(Stream stream, int status, string contentType, byte[] body, bool keepAlive, CancellationToken token, int? contentLength = null, string extraHeaders = "")
     {
-        string reason = status switch { 200 => "OK", 400 => "Bad Request", 404 => "Not Found", 405 => "Method Not Allowed", 411 => "Length Required", 413 => "Content Too Large", 431 => "Request Header Fields Too Large", 501 => "Not Implemented", _ => "Error" };
+        string reason = status switch { 200 => "OK", 204 => "No Content", 401 => "Unauthorized", 403 => "Forbidden", 400 => "Bad Request", 404 => "Not Found", 405 => "Method Not Allowed", 411 => "Length Required", 413 => "Content Too Large", 431 => "Request Header Fields Too Large", 501 => "Not Implemented", _ => "Error" };
         var header = Encoding.ASCII.GetBytes(
             $"HTTP/1.1 {status} {reason}\r\nDate: {DateTime.UtcNow:R}\r\nServer: Printly/{typeof(IppHttpServer).Assembly.GetName().Version?.ToString(3)} IPP/2.0\r\n" +
             $"Content-Type: {contentType}\r\nContent-Length: {contentLength ?? body.Length}\r\n{extraHeaders}Connection: {(keepAlive ? "keep-alive" : "close")}\r\n\r\n");
@@ -315,12 +315,12 @@ public sealed class IppHttpServer : IAsyncDisposable
     }
 }
 
-internal sealed class HttpProtocolException(int status, string message) : Exception(message)
+public sealed class HttpProtocolException(int status, string message) : Exception(message)
 {
     public int Status { get; } = status;
 }
 
-internal sealed record HttpRequestHead(string Method, string Target, string Version, Dictionary<string, string> Headers)
+public sealed record HttpRequestHead(string Method, string Target, string Version, Dictionary<string, string> Headers)
 {
     public long? ContentLength { get; private init; }
     public bool Chunked { get; private init; }
