@@ -229,6 +229,23 @@ public class PrinterServiceTests
     }
 
     [Fact]
+    public async Task GetJobsWithMyJobsOnlyListsTheRequestersJobs()
+    {
+        var (service, _) = Service();
+        int id = Send(service, Request(IppOperation.PrintJob, Uri), Pdf).Int("job-id")!.Value; // submitted as "tester"
+        await Eventually(() => service.Jobs.Get(id)!.State, s => JobState.IsTerminal(s));
+        IppMessage Jobs(string user) => Send(service, Request(IppOperation.GetJobs, Uri, operationAttributes: g =>
+        {
+            g.Attributes.RemoveAll(a => a.Name == "requesting-user-name");
+            g.Add("requesting-user-name", IppValue.Str(IppTag.Name, user))
+             .Add("which-jobs", IppValue.Str(IppTag.Keyword, "all"))
+             .Add("my-jobs", IppValue.Bool(true));
+        }));
+        Assert.Single(Jobs("tester").Groups, g => g.Tag == IppTag.JobGroup);
+        Assert.DoesNotContain(Jobs("someone-else").Groups, g => g.Tag == IppTag.JobGroup);
+    }
+
+    [Fact]
     public void ValidatesRequestHeaderRules()
     {
         var (service, _) = Service();

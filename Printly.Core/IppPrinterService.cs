@@ -193,8 +193,12 @@ public sealed class IppPrinterService
                     int limit = request.Int("limit") is int l and > 0 ? l : int.MaxValue;
                     // RFC 8011 4.2.6.1: without requested-attributes, Get-Jobs returns job-id and job-uri only.
                     HashSet<string>? requested = request.Find("requested-attributes") is null ? ["job-id", "job-uri"] : Requested(request, JobDescriptionGroupNames);
+                    // my-jobs (RFC 8011 4.2.6.1): only jobs submitted under the requesting user name.
+                    bool mine = request.Find("my-jobs")?.First?.AsBool() ?? false;
+                    string user = UserName(request);
                     var selected = Jobs.ForPrinter(printer.Name)
                         .Where(j => which == "all" || (which == "completed") == JobState.IsTerminal(j.State))
+                        .Where(j => !mine || string.Equals(j.UserName, user, StringComparison.Ordinal))
                         .OrderBy(j => JobState.IsTerminal(j.State)).ThenByDescending(j => j.Id).Take(limit);
                     foreach (var job in selected) WriteJob(NewGroup(response, IppTag.JobGroup), job, printer, host, requested);
                     return IppStatus.Ok;

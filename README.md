@@ -4,7 +4,7 @@ Free, open-source AirPrint for Windows. Share Windows printers with iPhone and i
 
 ## Install
 
-Download the latest **Printly-<version>-Setup.exe** from this repository's Releases and run it. Windows asks for administrator permission once, because Printly now installs as a background **Windows service**:
+Download the latest **`Printly-<version>-Setup.exe`** from this repository's Releases and run it. Windows asks for administrator permission once, because Printly now installs as a background **Windows service**:
 
 - Sharing starts when the PC boots, before anyone signs in, and the service restarts itself if it ever stops unexpectedly.
 - The service runs as the low-privilege `LOCAL SERVICE` account and is installed in `C:\Program Files\Printly`.
@@ -22,7 +22,7 @@ The small Printly icon in the notification area gives quick controls: **Open set
 - turn sharing and individual printers on or off;
 - set per-printer defaults for paper size, color, one/two-sided, quality and copies (choices made on the phone always win);
 - rename a printer and set its location as phones see them (for example "Kitchen printer"); renaming never breaks phones that already added it;
-- turn on **Save as PDF**, a printer that saves what you print from your phone into a folder on this PC (default `C:\Users\Public\Documents\Printly`; pick a OneDrive, Dropbox or Google Drive folder to sync it);
+- turn on **Save as PDF**, a printer that saves what you print from your phone into a folder on this PC (default `C:\Users\Public\Documents\Printly`; pick a OneDrive, Dropbox or Google Drive folder to sync it). It is off until you turn it on. Anyone with an account on the PC can open files in the default Public folder, so choose a private folder if that matters;
 - see recent jobs, download the print history as CSV, copy a diagnostics report for bug reports, and read the protocol log.
 
 Paper sizes, color and duplex options reflect what the Windows driver reports. Settings live in `%ProgramData%\Printly\settings.json`; Windows printer defaults are not modified.
