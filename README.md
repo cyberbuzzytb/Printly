@@ -35,6 +35,10 @@ Printly advertises the queue as ready; the settings page shows the real Windows 
 
 Diagnostics go to `%ProgramData%\Printly\protocol.log` (rotated at 2 MB). Document contents are never logged. There is no telemetry.
 
+## Linux
+
+Printly also runs on Linux (Debian, Ubuntu, Raspberry Pi OS and others) and shares your CUPS printers to iPhones and iPads. Install the `.deb`, or use the `.tar.gz` with `install.sh` on other distributions. See [docs/linux.md](docs/linux.md); build with `scripts/build-linux.sh`.
+
 ## Firewall and uninstall
 
 Setup registers TCP 631, 8631, 8632 and 18631 and UDP 5353, restricted to `PrintlyService.exe` and the local subnet. Uninstall from Windows Settings or the **Uninstall Printly** Start menu entry; it stops and removes the service, firewall rules, tray autostart and shortcuts. Saved settings in `%ProgramData%\Printly` are kept.
@@ -53,7 +57,9 @@ Outputs go to `publish/`, which is excluded from Git.
 | Project | What it is |
 | --- | --- |
 | `Printly.Core` | Platform-neutral IPP/2.0 server, HTTP framing, Bonjour responder, job queue, Apple Raster decoder |
-| `Printly.Service` | Windows service: printer discovery (winspool), GDI printing, settings page |
+| `Printly.Host` | Shared service logic: printer refresh, settings store, localhost settings page and API |
+| `Printly.Service` | Windows service: printer discovery (winspool), GDI and PDFium printing |
+| `Printly.Linux` | Linux service (`printly`): shares CUPS queues, systemd unit, .deb packaging |
 | `Printly.Tray` | Notification-area helper (plain Win32, Native AOT) |
 | `Printly.Setup` | Installer and uninstaller |
 | `tests/Printly.Core.Tests` | Unit, protocol and fuzz tests (run on any OS) |

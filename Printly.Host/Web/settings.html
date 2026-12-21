@@ -117,7 +117,8 @@
         el("label", { className: "switch" }, toggle, el("span"))));
     if (p.shared) {
       const colors = p.isColor ? [["color", "Color"], ["monochrome", "Black & white"]] : [["monochrome", "Black & white"]];
-      const sides = p.isDuplex ? [["one-sided", "One-sided"], ["two-sided-long-edge", "Two-sided, long edge"], ["two-sided-short-edge", "Two-sided, short edge"]] : [["one-sided", "One-sided"]];
+      const twoSided = p.isDuplex && p.allowTwoSided;
+      const sides = twoSided ? [["one-sided", "One-sided"], ["two-sided-long-edge", "Two-sided, long edge"], ["two-sided-short-edge", "Two-sided, short edge"]] : [["one-sided", "One-sided"]];
       const copies = el("input", { type: "number", min: 1, max: 99, value: p.copies });
       copies.addEventListener("change", () => update(p.name, { copies: Number(copies.value) }));
       card.append(el("div", { className: "grid" },
@@ -126,6 +127,12 @@
         field("Sides", select(sides, p.sides, v => update(p.name, { sides: v }))),
         field("Quality", select([[3, "Draft"], [4, "Normal"], [5, "High"]], p.quality, v => update(p.name, { quality: Number(v) }))),
         field("Copies", copies)));
+      if (p.isDuplex) {
+        const allow = el("input", { type: "checkbox", checked: p.allowTwoSided });
+        allow.addEventListener("change", () => update(p.name, { allowTwoSided: allow.checked }));
+        card.append(el("label", { className: "row sub", style: "margin-top:12px; gap:8px" }, allow,
+          "Offer two-sided printing to phones (turn off if this printer needs you to flip pages by hand)"));
+      }
       card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "These are defaults. Choices made on the phone win." }));
     }
     return card;

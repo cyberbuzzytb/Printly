@@ -2,13 +2,13 @@ using Microsoft.Extensions.Hosting;
 using Printly.Core;
 using Printly.Core.Mdns;
 
-namespace Printly.Service;
+namespace Printly.Host;
 
 /// <summary>
 /// Owns the running print server: reads Windows queues, applies saved settings, starts/stops sharing,
 /// and restarts advertising when the shared set changes (so phones get goodbye packets for removed queues).
 /// </summary>
-internal sealed class PrintlyController : BackgroundService
+public sealed class PrintlyController : BackgroundService
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(30);
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -17,7 +17,8 @@ internal sealed class PrintlyController : BackgroundService
     private readonly string spool;
     private readonly LinkedList<JobView> recentJobs = new();
     private ServiceSettings settings;
-    private List<WindowsPrinter> windowsPrinters = [];
+    private readonly IPrinterPlatform platform;
+    private List<PlatformPrinter> localPrinters = [];
     private IReadOnlyList<SharedPrinter> shared = [];
     private string sharedSignature = "";
     private PrintlyServer? server;
@@ -27,8 +28,9 @@ internal sealed class PrintlyController : BackgroundService
 
     public string HostName { get; } = MdnsResponder.LocalHostName(Environment.MachineName);
 
-    public PrintlyController(AppPaths paths)
+    public PrintlyController(AppPaths paths, IPrinterPlatform platform)
     {
+        this.platform = SimulatedPlatform.Requested ? new SimulatedPlatform(platform.IppPorts) : platform;
         store = new SettingsStore(paths.Data);
         log = new ProtocolLog(paths.Data);
         spool = Path.Combine(paths.Data, "spool");
@@ -40,7 +42,7 @@ internal sealed class PrintlyController : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        Log($"SERVICE start version={typeof(PrintlyController).Assembly.GetName().Version} host={HostName}");
+        Log($"SERVICE start version={typeof(PrintlyController).Assembly.GetName().Version} platform={platform.Name} host={HostName}");
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await RefreshAsync(stoppingToken); }
@@ -59,11 +61,11 @@ internal sealed class PrintlyController : BackgroundService
 
     private async Task RefreshAsync(CancellationToken token)
     {
-        var found = Simulated ? SimulatedPrinters() : await Task.Run(() => WindowsPrinters.Enumerate(Log), token);
+        var found = await platform.EnumerateAsync(Log, token);
         await gate.WaitAsync(token);
         try
         {
-            windowsPrinters = found;
+            localPrinters = found;
             bool changed = MergeNewPrinters();
             if (changed) store.Save(settings);
             await ApplyAsync();
@@ -76,7 +78,7 @@ internal sealed class PrintlyController : BackgroundService
     {
         bool first = settings.Printers.Count == 0;
         bool changed = false;
-        foreach (var printer in windowsPrinters)
+        foreach (var printer in localPrinters)
         {
             if (settings.Printers.Any(p => p.Name.Equals(printer.Name, StringComparison.OrdinalIgnoreCase))) continue;
             settings.Printers.Add(new PrinterSettings
@@ -96,18 +98,18 @@ internal sealed class PrintlyController : BackgroundService
     private async Task ApplyAsync()
     {
         var list = new List<SharedPrinter>();
-        foreach (var printer in windowsPrinters)
+        foreach (var printer in localPrinters)
         {
             var saved = settings.Printers.FirstOrDefault(p => p.Name.Equals(printer.Name, StringComparison.OrdinalIgnoreCase));
             if (saved is null || !saved.Shared) continue;
-            var media = printer.PaperIds.Count > 0 ? printer.PaperIds.Keys.ToArray() : MediaCatalog.All.Select(m => m.Pwg).ToArray();
+            var media = printer.Media.Count > 0 ? printer.Media.ToArray() : MediaCatalog.All.Select(m => m.Pwg).ToArray();
             list.Add(new SharedPrinter
             {
                 Name = printer.Name,
                 MakeAndModel = printer.Driver,
                 Location = printer.Location,
                 IsColor = printer.IsColor,
-                IsDuplex = printer.IsDuplex,
+                IsDuplex = printer.IsDuplex && saved.AllowTwoSided,
                 SupportedMedia = media,
                 DefaultMedia = saved.Media is not null && media.Contains(saved.Media) ? saved.Media : printer.DefaultMedia,
                 DefaultCopies = Math.Clamp(saved.Copies, 1, 99),
@@ -131,13 +133,13 @@ internal sealed class PrintlyController : BackgroundService
 
     private Task StartServerAsync()
     {
-        IPrintSink sink = Simulated ? new FolderSink(spool) : new GdiPrintSink(name => windowsPrinters.FirstOrDefault(p => p.Name == name), spool, Log);
+        IPrintSink sink = platform.CreateSink(name => localPrinters.FirstOrDefault(p => p.Name == name), spool, Log);
         var candidate = new PrintlyServer(() => shared, sink, HostName, Log);
         candidate.Printer.Jobs.Changed += OnJobChanged;
         candidate.BonjourFaulted += ex => { error = "Bonjour advertising stopped: " + ex.Message; };
         try
         {
-            candidate.Start();
+            candidate.Start(platform.IppPorts);
             server = candidate;
             error = null;
             Log($"SHARING on port={candidate.Port} printers={string.Join(", ", shared.Select(p => p.Name))}");
@@ -182,14 +184,14 @@ internal sealed class PrintlyController : BackgroundService
         try
         {
             var routes = PrinterRoutes.Build(shared);
-            var printers = windowsPrinters.Select(p =>
+            var printers = localPrinters.Select(p =>
             {
                 var s = settings.Printers.FirstOrDefault(x => x.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase)) ?? new PrinterSettings { Name = p.Name };
-                var choices = (p.PaperIds.Count > 0 ? p.PaperIds.Keys : MediaCatalog.All.Select(m => m.Pwg))
+                var choices = (p.Media.Count > 0 ? p.Media : MediaCatalog.All.Select(m => m.Pwg))
                     .Select(m => new MediaChoice(m, MediaCatalog.Find(m)?.Label ?? m)).ToList();
                 string route = routes.FirstOrDefault(r => r.Value.Name == p.Name).Key is { } key ? "/" + PrinterRoutes.Prefix + key : "";
                 return new PrinterView(p.Name, p.Driver, p.Location, p.Status, p.IsColor, p.IsDuplex, p.IsVirtual, p.IsConnection, s.Shared,
-                    s.Media ?? p.DefaultMedia, choices, s.Copies, s.ColorMode ?? (p.IsColor ? "color" : "monochrome"), s.Sides ?? "one-sided", s.Quality, route);
+                    s.Media ?? p.DefaultMedia, choices, s.Copies, s.ColorMode ?? (p.IsColor ? "color" : "monochrome"), p.IsDuplex && s.AllowTwoSided ? s.Sides ?? "one-sided" : "one-sided", s.Quality, route, s.AllowTwoSided);
             }).ToList();
             JobView[] jobs; lock (recentJobs) jobs = recentJobs.ToArray();
             return new StateView(typeof(PrintlyController).Assembly.GetName().Version?.ToString(3) ?? "", settings.SharingEnabled, server is not null,
@@ -216,49 +218,27 @@ internal sealed class PrintlyController : BackgroundService
         await gate.WaitAsync();
         try
         {
-            var printer = windowsPrinters.FirstOrDefault(p => p.Name == update.Name);
+            var printer = localPrinters.FirstOrDefault(p => p.Name == update.Name);
             if (printer is null) return "That printer is not installed.";
             var saved = settings.Printers.FirstOrDefault(p => p.Name.Equals(update.Name, StringComparison.OrdinalIgnoreCase));
             if (saved is null) { saved = new PrinterSettings { Name = printer.Name }; settings.Printers.Add(saved); }
             if (update.Shared is bool on) saved.Shared = on;
             if (update.Media is { } media)
             {
-                if (printer.PaperIds.Count > 0 && !printer.PaperIds.ContainsKey(media) || MediaCatalog.Find(media) is null) return "That paper size is not available on this printer.";
+                if (printer.Media.Count > 0 && !printer.Media.Contains(media) || MediaCatalog.Find(media) is null) return "That paper size is not available on this printer.";
                 saved.Media = media;
             }
             if (update.Copies is int copies) { if (copies is < 1 or > 99) return "Copies must be between 1 and 99."; saved.Copies = copies; }
             if (update.ColorMode is { } color) { if (color is not ("color" or "monochrome") || color == "color" && !printer.IsColor) return "That color mode is not available."; saved.ColorMode = color; }
-            if (update.Sides is { } sides) { if (sides is not ("one-sided" or "two-sided-long-edge" or "two-sided-short-edge") || sides != "one-sided" && !printer.IsDuplex) return "Two-sided printing is not available."; saved.Sides = sides; }
+            if (update.Sides is { } sides) { if (sides is not ("one-sided" or "two-sided-long-edge" or "two-sided-short-edge") || sides != "one-sided" && !(printer.IsDuplex && saved.AllowTwoSided)) return "Two-sided printing is not available."; saved.Sides = sides; }
+            if (update.AllowTwoSided is bool twoSided) { saved.AllowTwoSided = twoSided; if (!twoSided) saved.Sides = "one-sided"; }
             if (update.Quality is int quality) { if (quality is < 3 or > 5) return "Quality must be draft, normal or high."; saved.Quality = quality; }
             store.Save(settings);
-            Log($"SETTINGS printer={printer.Name} shared={saved.Shared} media={saved.Media} copies={saved.Copies} color={saved.ColorMode} sides={saved.Sides} quality={saved.Quality}");
+            Log($"SETTINGS printer={printer.Name} shared={saved.Shared} twoSided={saved.AllowTwoSided} media={saved.Media} copies={saved.Copies} color={saved.ColorMode} sides={saved.Sides} quality={saved.Quality}");
             await ApplyAsync();
             return null;
         }
         finally { gate.Release(); }
-    }
-
-    // Developer mode for testing the settings page and protocol without Windows printers:
-    // set PRINTLY_SIMULATE=1 and jobs are saved to the spool folder instead of printed.
-    private static bool Simulated => Environment.GetEnvironmentVariable("PRINTLY_SIMULATE") == "1";
-
-    private static List<WindowsPrinter> SimulatedPrinters()
-    {
-        var all = MediaCatalog.All.Select((m, i) => (m.Pwg, Id: (short)(i + 1))).ToDictionary(x => x.Pwg, x => x.Id);
-        return [
-            new("HP Ink Tank 310 series", "HP Ink Tank 310 series PCL-3", "Study", "Ready", true, false, false, false, all, "iso_a4_210x297mm"),
-            new("Brother HL-L2350DW", "Brother Laser Type1 Class Driver", "", "Ink or toner low", false, true, false, false, all, "iso_a4_210x297mm"),
-            new("Microsoft Print to PDF", "Microsoft Print To PDF", "", "Ready", true, false, true, false, all, "iso_a4_210x297mm"),
-        ];
-    }
-
-    private sealed class FolderSink(string folder) : IPrintSink
-    {
-        public Task PrintAsync(PrintJobRequest job, CancellationToken token)
-        {
-            Directory.CreateDirectory(folder);
-            return File.WriteAllBytesAsync(Path.Combine(folder, $"simulated-job-{job.JobId}.bin"), job.Document, token);
-        }
     }
 
     private void CleanSpool()

@@ -6,6 +6,8 @@
     <Project Path="tools/Printly.TestHost/Printly.TestHost.csproj" />
   </Folder>
   <Project Path="Printly.Core/Printly.Core.csproj" />
+  <Project Path="Printly.Host/Printly.Host.csproj" />
+  <Project Path="Printly.Linux/Printly.Linux.csproj" />
   <Project Path="Printly.Service/Printly.Service.csproj" />
   <Project Path="Printly.Setup/Printly.Setup.csproj" />
   <Project Path="Printly.Tray/Printly.Tray.csproj" />

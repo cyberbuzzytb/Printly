@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Platform-neutral service host: controller, settings store and the localhost settings page.
+       Windows (Printly.Service) and Linux (Printly.Linux) plug in printer discovery and printing. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Printly.Host</RootNamespace>
+    <AssemblyName>Printly.Host</AssemblyName>
+    <Version>0.3.0</Version>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Printly.Core\Printly.Core.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="9.0.0" />
+    <EmbeddedResource Include="Web\settings.html" LogicalName="settings.html" />
+    <InternalsVisibleTo Include="Printly.Core.Tests" />
+  </ItemGroup>
+
+</Project>

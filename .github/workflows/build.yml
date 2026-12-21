@@ -1,0 +1,89 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Core tests and IPP conformance (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: Unit, protocol and fuzz tests
+        run: dotnet test tests/Printly.Core.Tests -c Release
+      - name: Install CUPS ipptool
+        run: sudo apt-get update && sudo apt-get install -y cups-ipp-utils
+      - name: ipptool IPP/1.1 and IPP/2.0 suites
+        run: |
+          python3 - <<'PY'
+          objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                  "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>"]
+          stream = b"0 0 m 100 100 l S"
+          out = b"%PDF-1.4\n"; offs = []
+          for i, o in enumerate(objs):
+              offs.append(len(out)); out += f"{i+1} 0 obj\n{o}\nendobj\n".encode()
+          offs.append(len(out)); out += b"4 0 obj\n<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream\nendobj\n"
+          x = len(out); out += b"xref\n0 5\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % o for o in offs)
+          out += b"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % x
+          open("/tmp/test.pdf", "wb").write(out)
+          PY
+          dotnet build tools/Printly.TestHost -c Release
+          dotnet tools/Printly.TestHost/bin/Release/net9.0/Printly.TestHost.dll 8631 /tmp/jobs --no-bonjour &
+          sleep 5
+          cd /usr/share/cups/ipptool
+          for t in ipp-1.1.test ipp-2.0.test; do
+            ipptool -t -f /tmp/test.pdf ipp://localhost:8631/ipp/print/test-color-duplex $t | tee /tmp/$t.log
+            ! grep -q '\[FAIL\]' /tmp/$t.log
+          done
+
+  windows:
+    name: Windows installer (Native AOT)
+    runs-on: windows-latest
+    needs: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: Build installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: printly-windows
+          path: |
+            publish/Printly-*-Setup.exe
+            publish/Printly-*-win-x64/
+          if-no-files-found: error
+
+  linux:
+    name: Linux packages (.deb, .tar.gz)
+    runs-on: ubuntu-latest
+    needs: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: Build packages
+        run: ./scripts/build-linux.sh
+      - name: Check the package installs and runs
+        run: |
+          sudo apt-get update && sudo apt-get install -y ./publish/printly_*_amd64.deb
+          printly --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: printly-linux
+          path: |
+            publish/*.deb
+            publish/*.tar.gz
+          if-no-files-found: error

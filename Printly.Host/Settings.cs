@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Printly.Service;
+namespace Printly.Host;
 
 public sealed class PrinterSettings
 {
@@ -12,6 +12,8 @@ public sealed class PrinterSettings
     public string? ColorMode { get; set; }
     public string? Sides { get; set; }
     public int Quality { get; set; } = 4;
+    /// <summary>Some drivers report "duplex" for manual flipping, which needs someone at the PC. Lets the user hide it.</summary>
+    public bool AllowTwoSided { get; set; } = true;
 }
 
 public sealed class ServiceSettings
@@ -63,7 +65,7 @@ public sealed record MediaChoice(string Pwg, string Label);
 
 public sealed record PrinterView(
     string Name, string Driver, string Location, string Status, bool IsColor, bool IsDuplex, bool IsVirtual, bool IsConnection,
-    bool Shared, string Media, IReadOnlyList<MediaChoice> MediaChoices, int Copies, string ColorMode, string Sides, int Quality, string Path);
+    bool Shared, string Media, IReadOnlyList<MediaChoice> MediaChoices, int Copies, string ColorMode, string Sides, int Quality, string Path, bool AllowTwoSided);
 
 public sealed record JobView(int Id, string Printer, string Name, string User, string State, string Message, DateTimeOffset Time);
 
@@ -73,7 +75,7 @@ public sealed record StateView(
 
 public sealed record SharingRequest(bool Enabled);
 
-public sealed record PrinterUpdate(string Name, bool? Shared, string? Media, int? Copies, string? ColorMode, string? Sides, int? Quality);
+public sealed record PrinterUpdate(string Name, bool? Shared, string? Media, int? Copies, string? ColorMode, string? Sides, int? Quality, bool? AllowTwoSided);
 
 public sealed record AdminEndpoint(int Port, string Token);
 

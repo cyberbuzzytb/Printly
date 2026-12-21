@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable printly.service >/dev/null 2>&1 || true
+    systemctl restart printly.service >/dev/null 2>&1 || true
+    echo "Printly is running. Open its settings with:  sudo printly settings"
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+        echo "ufw is active. Allow phones to find and use Printly with:"
+        echo "  sudo ufw allow 5353/udp && sudo ufw allow 8631:8632/tcp"
+    fi
+fi
+exit 0

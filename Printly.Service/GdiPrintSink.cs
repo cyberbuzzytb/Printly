@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Printly.Core;
 using Printly.Core.Raster;
+using Printly.Host;
 using Printly.Service.Native;
 
 namespace Printly.Service;
@@ -11,7 +12,7 @@ namespace Printly.Service;
 /// and Apple Raster pages with StretchDIBits. The printer driver does the device-specific encoding.
 /// Works without a signed-in user, unlike WPF/XPS printing.
 /// </summary>
-internal sealed class GdiPrintSink(Func<string, WindowsPrinter?> lookup, string spoolDirectory, Action<string> log) : IPrintSink
+internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string spoolDirectory, Action<string> log) : IPrintSink
 {
     private const int MaxPdfPages = 500;
     private static readonly object PdfiumLock = new();
@@ -43,7 +44,8 @@ internal sealed class GdiPrintSink(Func<string, WindowsPrinter?> lookup, string 
             int copies = Math.Clamp(job.Options.Copies, 1, 99);
             int driverMaxCopies = Winspool.DeviceCapabilities(printer.Name, null, Winspool.DC_COPIES, 0, 0);
             bool driverCopies = copies == 1 || driverMaxCopies >= copies;
-            nint devMode = DevMode.ForJob(printer.Name, job.Options, printer.PaperIds, landscape, driverCopies);
+            var paperIds = printer.Native as IReadOnlyDictionary<string, short> ?? new Dictionary<string, short>();
+            nint devMode = DevMode.ForJob(printer.Name, job.Options, paperIds, landscape, driverCopies);
             nint hdc = 0;
             nint docName = Marshal.StringToHGlobalUni(job.JobName.Length > 0 ? job.JobName : "Printly job");
             bool started = false;

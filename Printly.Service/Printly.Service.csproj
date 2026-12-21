@@ -22,11 +22,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Printly.Core\Printly.Core.csproj" />
+    <ProjectReference Include="..\Printly.Host\Printly.Host.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="9.0.0" />
     <!-- Native pdfium.dll only (Apache-2.0/BSD); Printly declares the few entry points it uses. -->
     <PackageReference Include="bblanchon.PDFium.Win32" Version="157.0.8100" />
-    <EmbeddedResource Include="Web\settings.html" LogicalName="settings.html" />
   </ItemGroup>
 
 </Project>

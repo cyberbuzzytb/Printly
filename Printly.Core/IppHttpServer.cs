@@ -44,6 +44,7 @@ public sealed class IppHttpServer : IAsyncDisposable
                 // IPv6 present but unusable (disabled binding, policy): fall back to IPv4 on the same port.
                 candidate.Stop();
                 candidate = new TcpListener(IPAddress.Any, port);
+                Exclusive(candidate);
                 try { candidate.Start(128); }
                 catch (SocketException ex) when (ex.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied) { last = ex; candidate.Stop(); continue; }
             }
@@ -57,17 +58,31 @@ public sealed class IppHttpServer : IAsyncDisposable
 
     private static TcpListener CreateListener(int port)
     {
+        TcpListener listener;
         if (Socket.OSSupportsIPv6)
         {
             try
             {
-                var dual = new TcpListener(IPAddress.IPv6Any, port);
-                dual.Server.DualMode = true;
-                return dual;
+                listener = new TcpListener(IPAddress.IPv6Any, port);
+                listener.Server.DualMode = true;
+                Exclusive(listener);
+                return listener;
             }
             catch (SocketException) { }
         }
-        return new TcpListener(IPAddress.Any, port);
+        listener = new TcpListener(IPAddress.Any, port);
+        Exclusive(listener);
+        return listener;
+    }
+
+    /// <summary>
+    /// On Windows a dual-mode [::] socket can bind a port that another program already holds on 0.0.0.0,
+    /// leaving IPv4 clients talking to the other program. Exclusive use makes that bind fail so Printly
+    /// moves to its next port instead.
+    /// </summary>
+    private static void Exclusive(TcpListener listener)
+    {
+        if (OperatingSystem.IsWindows()) listener.ExclusiveAddressUse = true;
     }
 
     private async Task AcceptLoopAsync(CancellationToken token)

@@ -1,29 +1,26 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using Printly.Core;
+using Printly.Host;
 using Printly.Service.Native;
 
 namespace Printly.Service;
 
-/// <summary>A Windows print queue and what its driver reports it can do.</summary>
-public sealed record WindowsPrinter(
-    string Name,
-    string Driver,
-    string Location,
-    string Status,
-    bool IsColor,
-    bool IsDuplex,
-    bool IsVirtual,
-    bool IsConnection,
-    IReadOnlyDictionary<string, short> PaperIds,
-    string DefaultMedia);
+/// <summary>Windows: winspool discovery and GDI printing.</summary>
+internal sealed class WindowsPlatform : IPrinterPlatform
+{
+    public string Name => "Windows";
+    public IReadOnlyList<int> IppPorts => IppHttpServer.DefaultPorts;
+    public Task<List<PlatformPrinter>> EnumerateAsync(Action<string> log, CancellationToken token) => Task.Run(() => WindowsPrinters.Enumerate(log), token);
+    public IPrintSink CreateSink(Func<string, PlatformPrinter?> lookup, string spoolDirectory, Action<string> log) => new GdiPrintSink(lookup, spoolDirectory, log);
+}
 
 /// <summary>Reads Windows queues through winspool. Safe to call from a service (no System.Printing/WPF).</summary>
 internal static class WindowsPrinters
 {
-    public static List<WindowsPrinter> Enumerate(Action<string>? log = null)
+    public static List<PlatformPrinter> Enumerate(Action<string>? log = null)
     {
-        var result = new List<WindowsPrinter>();
+        var result = new List<PlatformPrinter>();
         int flags = Winspool.PRINTER_ENUM_LOCAL | Winspool.PRINTER_ENUM_CONNECTIONS;
         Winspool.EnumPrinters(flags, null, 2, 0, 0, out int needed, out _);
         if (needed <= 0) return result;
@@ -49,7 +46,7 @@ internal static class WindowsPrinters
         return result.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    private static WindowsPrinter Describe(string name, Winspool.PRINTER_INFO_2 info)
+    private static PlatformPrinter Describe(string name, Winspool.PRINTER_INFO_2 info)
     {
         string port = Marshal.PtrToStringUni(info.pPortName) ?? "";
         bool color = Winspool.DeviceCapabilities(name, port, Winspool.DC_COLORDEVICE, 0, 0) == 1;
@@ -64,7 +61,7 @@ internal static class WindowsPrinters
             else if (papers.Count > 0) defaultMedia = papers.Keys.First();
         }
         string driver = Marshal.PtrToStringUni(info.pDriverName) ?? "Windows driver";
-        return new WindowsPrinter(
+        return new PlatformPrinter(
             name,
             driver,
             Marshal.PtrToStringUni(info.pLocation) ?? "",
@@ -73,8 +70,8 @@ internal static class WindowsPrinters
             duplex,
             IsVirtual(name, driver, port),
             (info.Attributes & Winspool.PRINTER_ATTRIBUTE_NETWORK) != 0 && (info.Attributes & Winspool.PRINTER_ATTRIBUTE_LOCAL) == 0,
-            papers,
-            defaultMedia);
+            papers.Keys.ToArray(),
+            defaultMedia) { Native = papers };
     }
 
     /// <summary>Maps each catalog size the driver offers to the driver's DMPAPER id, matched by physical size.</summary>

@@ -7,13 +7,13 @@ using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Printly.Core;
 
-namespace Printly.Service;
+namespace Printly.Host;
 
 /// <summary>
 /// The settings page and API on http://127.0.0.1 only. API calls need the bearer token stored in
 /// %ProgramData%\Printly\admin.json; the Host header is checked to block DNS-rebinding pages.
 /// </summary>
-internal sealed class AdminServer(PrintlyController controller, AppPaths paths) : BackgroundService
+public sealed class AdminServer(PrintlyController controller, AppPaths paths) : BackgroundService
 {
     public static readonly int[] Ports = [8639, 18639, 28639];
     private static readonly byte[] Page = LoadPage();
