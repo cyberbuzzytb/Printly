@@ -18,7 +18,7 @@ public sealed class FolderPrintSink(Func<string> folder, Action<string>? log = n
 
         string extension = job.Format switch
         {
-            "application/pdf" or "image/urf" => ".pdf",
+            "application/pdf" or "image/urf" or "image/pwg-raster" => ".pdf",
             "image/jpeg" => ".jpg",
             "image/png" => ".png",
             _ => throw new NotSupportedException($"Cannot save {job.Format} documents."),
@@ -29,7 +29,7 @@ public sealed class FolderPrintSink(Func<string> folder, Action<string>? log = n
         {
             await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
-                if (job.Format == "image/urf") await Task.Run(() => UrfToPdf.Convert(job.Document, output, new RasterLimits(), token), token);
+                if (RasterDecoder.IsRasterFormat(job.Format)) await Task.Run(() => UrfToPdf.Convert(job.Document, output, new RasterLimits(), token), token);
                 else await output.WriteAsync(job.Document, token);
             }
             File.Move(partial, target);

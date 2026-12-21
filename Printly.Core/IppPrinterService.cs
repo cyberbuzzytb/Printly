@@ -13,7 +13,11 @@ public sealed record IppRequestContext(string ResourcePath, string HostHeader, s
 /// </summary>
 public sealed class IppPrinterService
 {
-    public static readonly string[] DocumentFormats = ["application/pdf", "image/urf", "image/jpeg", "image/png"];
+    /// <summary>
+    /// Accepted formats. PDF, Apple Raster, JPEG and PNG serve AirPrint; PWG Raster and PCLm (a PDF subset made of
+    /// raster strips) are what Android's Default Print Service and Mopria send to IPP Everywhere printers.
+    /// </summary>
+    public static readonly string[] DocumentFormats = ["application/pdf", "application/PCLm", "image/pwg-raster", "image/urf", "image/jpeg", "image/png"];
     public static readonly string[] UrfCapabilitiesBase = ["W8", "CP1", "IS1", "OB10", "PQ3-4-5", "MT1-2-3-4-5-6", "DM1"];
     private static readonly int[] Operations = [IppOperation.PrintJob, IppOperation.ValidateJob, IppOperation.CreateJob, IppOperation.SendDocument,
         IppOperation.CancelJob, IppOperation.GetJobAttributes, IppOperation.GetJobs, IppOperation.GetPrinterAttributes];
@@ -145,6 +149,7 @@ public sealed class IppPrinterService
                     var status = CheckFormat(request, document.Span, out message, out string format);
                     if (status != IppStatus.Ok) return status;
                     var options = ParseOptions(request, printer, response, out bool substituted);
+                    if (IsPclm(request)) options = options with { PageRanges = null };
                     var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: false);
                     job.SetDocument(format, document.ToArray());
                     Jobs.Enqueue(job);
@@ -237,14 +242,24 @@ public sealed class IppPrinterService
         if (semicolon >= 0) format = format[..semicolon].Trim();
         if (format == "application/octet-stream") format = document.Length > 0 ? DetectFormat(document) : format;
         if (format == "application/octet-stream" && document.Length == 0) return IppStatus.Ok; // Validate-Job / Send-Document will detect later.
-        if (!DocumentFormats.Contains(format)) { message = $"Document format '{format}' is not supported."; return IppStatus.DocumentFormatNotSupported; }
+        if (!DocumentFormats.Contains(format, StringComparer.OrdinalIgnoreCase)) { message = $"Document format '{format}' is not supported."; return IppStatus.DocumentFormatNotSupported; }
+        // PCLm is a strict subset of PDF, so it is printed (and saved) by the PDF path.
+        if (format == "application/pclm") format = "application/pdf";
         return IppStatus.Ok;
     }
+
+    /// <summary>
+    /// PCLm documents are rendered by the phone with only the chosen pages, so page-ranges (if a client sends it
+    /// anyway) must not be applied a second time.
+    /// </summary>
+    private static bool IsPclm(IppMessage request) =>
+        request.String("document-format")?.Trim().StartsWith("application/pclm", StringComparison.OrdinalIgnoreCase) == true;
 
     public static string DetectFormat(ReadOnlySpan<byte> data)
     {
         if (data.StartsWith("%PDF-"u8)) return "application/pdf";
         if (data.StartsWith("UNIRAST\0"u8)) return "image/urf";
+        if (data.StartsWith("RaS2"u8)) return "image/pwg-raster";
         if (data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) return "image/jpeg";
         if (data.StartsWith((ReadOnlySpan<byte>)[137, 80, 78, 71, 13, 10, 26, 10])) return "image/png";
         return "application/octet-stream";
@@ -401,7 +416,7 @@ public sealed class IppPrinterService
             Make("printer-make-and-model", Str(IppTag.Text, Truncate(printer.MakeAndModel, 127))),
             Make("printer-more-info", Str(IppTag.Uri, $"http://{h}:{Port}/")),
             Make("printer-uuid", Str(IppTag.Uri, "urn:uuid:" + printer.StableId(HostName).ToString("D"))),
-            Make("printer-device-id", Str(IppTag.Text, $"MFG:Printly;MDL:{DeviceIdSafe(printer.Title)};CMD:PDF,URF,JPEG,PNG;CLS:PRINTER;")),
+            Make("printer-device-id", Str(IppTag.Text, $"MFG:Printly;MDL:{DeviceIdSafe(printer.Title)};CMD:PDF,PCLM,PWG,URF,JPEG,PNG;CLS:PRINTER;")),
             Make("printer-state", Int(3, IppTag.Enum)),
             Make("printer-state-reasons", StateReasons(printer.StatusMessage).Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("printer-state-message", Str(IppTag.Text, Truncate(printer.StatusMessage, 255))),
@@ -445,6 +460,11 @@ public sealed class IppPrinterService
             Make("media-col-default", MediaCol(printer.EffectiveDefaultMedia)),
             Make("media-col-ready", MediaCol(printer.EffectiveDefaultMedia)),
             Make("media-col-database", printer.SupportedMedia.Select(MediaCol).ToArray()),
+            Make("media-source-default", Str(IppTag.Keyword, "auto")),
+            Make("media-source-supported", Str(IppTag.Keyword, "auto")),
+            Make("media-type-default", Str(IppTag.Keyword, "stationery")),
+            Make("media-type-supported", Str(IppTag.Keyword, "stationery"), Str(IppTag.Keyword, "photographic")),
+            Make("ipp-features-supported", Str(IppTag.Keyword, "none")),
             Make("media-col-supported", new[] { "media-size", "media-size-name", "media-top-margin", "media-bottom-margin", "media-left-margin", "media-right-margin" }.Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("media-size-supported", printer.SupportedMedia.Select(m => MediaCatalog.Find(m)).Where(m => m is not null).Select(m => Collection(
                 new IppAttribute("x-dimension", Int(m!.WidthHundredthsMm)), new IppAttribute("y-dimension", Int(m.HeightHundredthsMm)))).ToArray()),
@@ -455,6 +475,14 @@ public sealed class IppPrinterService
             Make("printer-resolution-default", Resolution(300, 300)),
             Make("printer-resolution-supported", Resolution(300, 300)),
             Make("pwg-raster-document-resolution-supported", Resolution(300, 300)),
+            Make("pwg-raster-document-type-supported", (printer.IsColor ? new[] { "sgray_8", "srgb_8" } : ["sgray_8"]).Select(k => Str(IppTag.Keyword, k)).ToArray()),
+            Make("pwg-raster-document-sheet-back", Str(IppTag.Keyword, "normal")),
+            Make("pclm-source-resolution-default", Resolution(300, 300)),
+            Make("pclm-source-resolution-supported", Resolution(300, 300)),
+            Make("pclm-strip-height-preferred", Int(16)),
+            Make("pclm-strip-height-supported", Int(16)),
+            Make("pclm-compression-method-preferred", Str(IppTag.Keyword, "flate")),
+            Make("pclm-raster-back-side", Str(IppTag.Keyword, "normal")),
             Make("urf-supported", UrfCapabilities(printer).Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("multiple-document-handling-supported", Str(IppTag.Keyword, "separate-documents-uncollated-copies"), Str(IppTag.Keyword, "separate-documents-collated-copies")),
             Make("finishings-default", Int(3, IppTag.Enum)),

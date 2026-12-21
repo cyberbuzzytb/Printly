@@ -26,11 +26,11 @@ sealed class FolderSink(string folder) : IPrintSink
 {
     public async Task PrintAsync(PrintJobRequest job, CancellationToken token)
     {
-        string extension = job.Format switch { "application/pdf" => "pdf", "image/urf" => "urf", "image/jpeg" => "jpg", "image/png" => "png", _ => "bin" };
-        if (job.Format == "image/urf")
+        string extension = job.Format switch { "application/pdf" => "pdf", "image/urf" => "urf", "image/pwg-raster" => "pwg", "image/jpeg" => "jpg", "image/png" => "png", _ => "bin" };
+        if (Printly.Core.Raster.RasterDecoder.IsRasterFormat(job.Format))
         {
-            int pages = Printly.Core.Raster.UrfDecoder.Decode(job.Document, new(), token).Count();
-            Console.WriteLine($"URF job {job.JobId}: {pages} page(s) decoded");
+            int pages = Printly.Core.Raster.RasterDecoder.Decode(job.Document, new(), token).Count();
+            Console.WriteLine($"Raster job {job.JobId}: {pages} page(s) decoded");
         }
         await File.WriteAllBytesAsync(Path.Combine(folder, $"job-{job.JobId}.{extension}"), job.Document, token);
         await File.WriteAllTextAsync(Path.Combine(folder, $"job-{job.JobId}.txt"), job.ToString().Replace(", Document = System.Byte[]", ""), token);

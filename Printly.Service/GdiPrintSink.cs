@@ -29,7 +29,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
         IDocument document = job.Format switch
         {
             "application/pdf" => new PdfDocument(job.Document),
-            "image/urf" => new UrfDocument(job.Document, token),
+            "image/urf" or "image/pwg-raster" => new RasterDocument(job.Document, token),
             "image/jpeg" or "image/png" => new ImageDocument(job.Document, spoolDirectory),
             _ => throw new NotSupportedException($"Document format {job.Format} is not supported."),
         };
@@ -201,7 +201,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
         public void Dispose() => Release();
     }
 
-    private sealed class UrfDocument : IDocument
+    private sealed class RasterDocument : IDocument
     {
         private static readonly RasterLimits Limits = new(MaxPages: 500, MaxPixels: 1_500_000_000);
         private readonly byte[] bytes;
@@ -210,12 +210,12 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
         public int PageCount { get; }
         public bool FirstPageIsLandscape { get; }
 
-        public UrfDocument(byte[] bytes, CancellationToken token)
+        public RasterDocument(byte[] bytes, CancellationToken token)
         {
             this.bytes = bytes; this.token = token;
             // Validate the whole stream before any paper is used, holding only one page in memory at a time.
             int count = 0;
-            foreach (var page in UrfDecoder.Decode(bytes, Limits, token))
+            foreach (var page in RasterDecoder.Decode(bytes, Limits, token))
             {
                 if (count++ == 0) FirstPageIsLandscape = page.Width > page.Height;
             }
@@ -224,8 +224,8 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
 
         private RasterPage Next(int index)
         {
-            if (index == 0) { pages?.Dispose(); pages = UrfDecoder.Decode(bytes, Limits, token).GetEnumerator(); }
-            if (pages is null || !pages.MoveNext()) throw new InvalidDataException("The Apple Raster document ended early.");
+            if (index == 0) { pages?.Dispose(); pages = RasterDecoder.Decode(bytes, Limits, token).GetEnumerator(); }
+            if (pages is null || !pages.MoveNext()) throw new InvalidDataException("The raster document ended early.");
             return pages.Current;
         }
 

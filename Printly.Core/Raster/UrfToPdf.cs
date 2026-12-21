@@ -20,7 +20,7 @@ public static class UrfToPdf
         // Object 1: catalog, object 2: page tree (written last, once the page ids are known).
         int next = 3;
         offsets.Add(0); offsets.Add(0); // placeholders for objects 1 and 2
-        foreach (var page in UrfDecoder.Decode(urf, limits, token))
+        foreach (var page in RasterDecoder.Decode(urf, limits, token))
         {
             token.ThrowIfCancellationRequested();
             int imageId = next++, contentId = next++, pageId = next++;

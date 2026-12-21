@@ -59,7 +59,7 @@ internal sealed class CupsPlatform : IPrinterPlatform
                 IsVirtual: device.StartsWith("cups-pdf:", StringComparison.OrdinalIgnoreCase) || device.StartsWith("file:", StringComparison.OrdinalIgnoreCase) || (type & 0x0001) != 0,
                 IsConnection: (type & 0x0002) != 0,
                 media,
-                defaultMedia) { Native = new CupsQueue(formats.Contains("image/urf")) });
+                defaultMedia) { Native = new CupsQueue(formats.Contains("image/urf"), formats.Contains("image/pwg-raster")) });
         }
         return result.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -78,7 +78,7 @@ internal sealed class CupsPlatform : IPrinterPlatform
 
     public IPrintSink CreateSink(Func<string, PlatformPrinter?> lookup, string spoolDirectory, Action<string> log) => new CupsSink(cups, lookup, log);
 
-    internal sealed record CupsQueue(bool AcceptsUrf);
+    internal sealed record CupsQueue(bool AcceptsUrf, bool AcceptsPwg);
 
     private sealed class CupsSink(CupsClient cups, Func<string, PlatformPrinter?> lookup, Action<string> log) : IPrintSink
     {
@@ -87,9 +87,10 @@ internal sealed class CupsPlatform : IPrinterPlatform
             var printer = lookup(job.PrinterName) ?? throw new InvalidOperationException($"The CUPS queue '{job.PrinterName}' no longer exists.");
             byte[] document = job.Document;
             string format = job.Format;
-            if (format == "image/urf" && printer.Native is CupsQueue { AcceptsUrf: false })
+            if (format == "image/urf" && printer.Native is CupsQueue { AcceptsUrf: false }
+                || format == "image/pwg-raster" && printer.Native is CupsQueue { AcceptsPwg: false })
             {
-                // CUPS without cups-filters cannot read Apple Raster; hand it a PDF instead.
+                // A queue that cannot read this raster format (e.g. CUPS without cups-filters) gets a PDF instead.
                 using var pdf = new MemoryStream();
                 UrfToPdf.Convert(document, pdf, new RasterLimits(), token);
                 document = pdf.ToArray();

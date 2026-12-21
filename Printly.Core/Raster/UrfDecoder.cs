@@ -51,7 +51,7 @@ public static class UrfDecoder
             if (totalPixels > limits.MaxPixels) throw new InvalidDataException("The Apple Raster job is too large to print safely.");
 
             int bytesPerPixel = bpp / 8;
-            var packed = DecodeRows(input, ref position, width, height, bytesPerPixel, token);
+            var packed = DecodeRows(input, ref position, width, height, bytesPerPixel, 0xFF, token);
             // Pixels are stored in R,G,B order (8 bpp: luminance, 0 = black). Colour space byte is informational here.
             _ = colorSpace;
             var page = new RasterPage(width, height, Dpi(dpi), bytesPerPixel == 1 ? RasterFormat.Gray8 : RasterFormat.Rgb24, packed);
@@ -65,7 +65,12 @@ public static class UrfDecoder
 
     private static int Dpi(uint dpi) => dpi is >= 72 and <= 1200 ? (int)dpi : 300;
 
-    private static byte[] DecodeRows(byte[] input, ref int position, int width, int height, int bytesPerPixel, CancellationToken token)
+    /// <summary>
+    /// Decodes the line-repeat + PackBits-style row compression shared by Apple Raster and PWG Raster
+    /// (PWG 5102.4 4.3.1.2): a repeat byte per line, then packets of 0..127 (repeat next pixel n+1 times),
+    /// 129..255 (257-n literal pixels) or 128 (fill the rest of the line with <paramref name="fill"/>).
+    /// </summary>
+    internal static byte[] DecodeRows(byte[] input, ref int position, int width, int height, int bytesPerPixel, byte fill, CancellationToken token)
     {
         int rowBytes = checked(width * bytesPerPixel);
         var raster = new byte[checked((long)rowBytes * height) <= int.MaxValue ? rowBytes * height : throw new InvalidDataException("Page too large.")];
@@ -74,31 +79,31 @@ public static class UrfDecoder
         while (y < height)
         {
             if ((y & 63) == 0) token.ThrowIfCancellationRequested();
-            if (position >= input.Length) throw new InvalidDataException("The Apple Raster pixel data ended early.");
+            if (position >= input.Length) throw new InvalidDataException("The raster pixel data ended early.");
             int repeat = input[position++] + 1;
-            if (repeat > height - y) throw new InvalidDataException("An Apple Raster line-repeat count exceeds the page height.");
+            if (repeat > height - y) throw new InvalidDataException("A raster line-repeat count exceeds the page height.");
             int column = 0;
             while (column < rowBytes)
             {
-                if (position >= input.Length) throw new InvalidDataException("An Apple Raster row is truncated.");
+                if (position >= input.Length) throw new InvalidDataException("A raster row is truncated.");
                 byte control = input[position++];
                 if (control == 0x80)
                 {
-                    // Fill the rest of the line with white.
-                    Array.Fill(row, (byte)0xFF, column, rowBytes - column);
+                    // Fill the rest of the line with the colour space's white.
+                    Array.Fill(row, fill, column, rowBytes - column);
                     column = rowBytes;
                 }
                 else if (control < 0x80)
                 {
                     int pixels = control + 1, bytes = pixels * bytesPerPixel;
-                    if (position + bytesPerPixel > input.Length || column + bytes > rowBytes) throw new InvalidDataException("An Apple Raster repeat packet is invalid.");
+                    if (position + bytesPerPixel > input.Length || column + bytes > rowBytes) throw new InvalidDataException("A raster repeat packet is invalid.");
                     for (int n = 0; n < pixels; n++) Buffer.BlockCopy(input, position, row, column + n * bytesPerPixel, bytesPerPixel);
                     position += bytesPerPixel; column += bytes;
                 }
                 else
                 {
                     int pixels = 257 - control, bytes = pixels * bytesPerPixel;
-                    if (position + bytes > input.Length || column + bytes > rowBytes) throw new InvalidDataException("An Apple Raster literal packet is invalid.");
+                    if (position + bytes > input.Length || column + bytes > rowBytes) throw new InvalidDataException("A raster literal packet is invalid.");
                     Buffer.BlockCopy(input, position, row, column, bytes);
                     position += bytes; column += bytes;
                 }
