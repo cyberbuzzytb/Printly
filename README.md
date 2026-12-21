@@ -91,11 +91,13 @@ ipptool -t -f /path/to/test.pdf ipp://localhost:8631/ipp/print/test-color-duplex
 
 To try the service and settings page without Windows printers, set `PRINTLY_SIMULATE=1`; jobs are saved to the spool folder instead of printed.
 
-## Research and licensing
+## Standards and licensing
 
-The MIT license covers Printly's original source and icon. See [third-party notices](THIRD-PARTY-NOTICES.md) and [research findings](docs/research/oprint-findings.md) for interoperability work using official REA. O'Print binaries, proprietary code/assets, local captures and analysis databases are excluded from this repository and releases.
+Printly is an independent implementation built from public specifications: IPP/2.0 ([RFC 8011](https://datatracker.ietf.org/doc/html/rfc8011), [RFC 8010](https://datatracker.ietf.org/doc/html/rfc8010)), DNS-SD and multicast DNS ([RFC 6763](https://datatracker.ietf.org/doc/html/rfc6763), [RFC 6762](https://datatracker.ietf.org/doc/html/rfc6762)), the PWG's [IPP Everywhere](https://www.pwg.org/ipp/everywhere.html) and PWG Raster specifications, and Apple's published AirPrint deployment documentation. It contains no code or assets from other print-server products.
 
-Version 0.2 printing was confirmed on an iPhone with an HP Ink Tank 310 series. Version 0.3 replaces the desktop app with the service, tray and settings page. It passes the protocol tests on Windows and Linux, and a Windows smoke test found and advertised that HP printer; a full iPhone print test of 0.3 is still to come.
+See [LICENSE](LICENSE) for Printly's license and [third-party notices](THIRD-PARTY-NOTICES.md) for the components it ships.
+
+Printing has been confirmed from an iPhone to an HP Ink Tank 310 series on Windows. Android printing (added after 0.4.0) passes the protocol tests; a test from a real Android phone is still to come.
 
 ## Credits
 
