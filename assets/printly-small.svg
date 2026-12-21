@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Simplified Printly mark for 16 and 24 px icons: fewer, bolder shapes. -->
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14B8A6"/><stop offset="1" stop-color="#0E7490"/></linearGradient></defs>
+  <rect width="512" height="512" rx="96" fill="url(#g)"/>
+  <path d="M168 176 a124 124 0 0 1 176 0" fill="none" stroke="#fff" stroke-width="52" stroke-linecap="round"/>
+  <circle cx="256" cy="236" r="34" fill="#fff"/>
+  <rect x="48" y="296" width="416" height="168" rx="40" fill="#fff"/>
+  <rect x="120" y="372" width="272" height="36" rx="18" fill="#0E7490"/>
+</svg>

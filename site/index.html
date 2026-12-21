@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Printly: free AirPrint and Android printing for any printer · by MiniTools.Team</title>
+<meta name="description" content="Printly is a free, open-source print server by MiniTools.Team. Print from iPhone, iPad and Android to any printer connected to your Windows or Linux PC. No drivers, no account, no cloud.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Printly by MiniTools.Team">
+<meta property="og:description" content="Print from iPhone, iPad and Android to any printer on your Windows or Linux PC. Free and open source.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><img src="logo.svg" alt="" width="36" height="36"><span>Printly</span></a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#how">How it works</a>
+    <a href="#faq">FAQ</a>
+    <a class="button small" href="https://github.com/cyberbuzzytb/Printly/releases/latest">Download</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <img class="hero-logo" src="logo.svg" alt="Printly logo" width="128" height="128">
+    <h1>Print from your phone to <em>any</em> printer.</h1>
+    <p class="lead">Printly turns a printer connected to your Windows or Linux PC into a wireless printer for iPhone, iPad and Android. No drivers on the phone, no account, no cloud.</p>
+    <div class="cta">
+      <a class="button" href="https://github.com/cyberbuzzytb/Printly/releases/latest">Download for Windows</a>
+      <a class="button ghost" href="https://github.com/cyberbuzzytb/Printly/releases/latest">Linux .deb / .tar.gz</a>
+    </div>
+    <p class="by">Free and open source · made by <strong>MiniTools.Team</strong></p>
+  </section>
+
+  <section class="platforms" aria-label="Works with">
+    <div><span class="tag">iPhone &amp; iPad</span><p>Shows up as an AirPrint printer in the share sheet's Print menu.</p></div>
+    <div><span class="tag">Android</span><p>Found by Android's built-in Default Print Service and by Mopria. No app needed.</p></div>
+    <div><span class="tag">Windows</span><p>Runs as a light background service with a tray icon. Starts before anyone signs in.</p></div>
+    <div><span class="tag">Linux</span><p>Shares your CUPS printers on Debian, Ubuntu, Raspberry Pi OS and more.</p></div>
+  </section>
+
+  <section id="features">
+    <h2>Everything you need, nothing you don't</h2>
+    <div class="grid">
+      <article><h3>Any printer</h3><p>USB or network, old or new. If your PC can print to it, your phone can too. The PC's own driver does the work.</p></article>
+      <article><h3>Your settings respected</h3><p>Paper size, colour or black-and-white, two-sided, quality, copies and page ranges chosen on the phone are passed through.</p></article>
+      <article><h3>Save as PDF</h3><p>An optional virtual printer saves what you print into a folder on the PC, or a OneDrive, Dropbox or Google Drive folder.</p></article>
+      <article><h3>Printer status on the phone</h3><p>Out of paper, paper jam, door open or low ink show up as warnings on the phone, and jobs wait until the printer is ready.</p></article>
+      <article><h3>Private by design</h3><p>Documents stay on your PC and local network. Nothing is uploaded, there is no telemetry and no account.</p></article>
+      <article><h3>Light on resources</h3><p>A small native service that idles quietly. Settings live in a simple page on the PC, reachable only from that PC.</p></article>
+    </div>
+  </section>
+
+  <section id="how" class="how">
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>Install Printly</strong> on the PC the printer is connected to.</li>
+      <li><strong>Keep the PC on</strong> and on the same Wi-Fi or network as your phone.</li>
+      <li><strong>Print.</strong> On iPhone or iPad tap Share, then Print. On Android tap Print and pick the printer (the Default Print Service is built in; Mopria works too).</li>
+    </ol>
+    <p class="small">Under the hood Printly announces each printer with Bonjour (mDNS) and speaks IPP, the open printing protocol behind AirPrint, Mopria and IPP Everywhere. It accepts PDF, Apple Raster, PWG Raster, PCLm, JPEG and PNG.</p>
+  </section>
+
+  <section id="faq" class="faq">
+    <h2>Questions</h2>
+    <details><summary>Does my phone need an app?</summary><p>No. iPhone and iPad use AirPrint, which is built in. Android 8 and later include the Default Print Service; if your phone doesn't show the printer, turn it on under Settings, Connected devices, Printing, or install the free Mopria Print Service.</p></details>
+    <details><summary>Does it work away from home?</summary><p>Printly is for your local network. Your phone and the PC need to be on the same network.</p></details>
+    <details><summary>Which Windows versions are supported?</summary><p>64-bit Windows 10 and 11. The installer asks for administrator permission once to set up the background service and firewall rules for your local network.</p></details>
+    <details><summary>Why doesn't the printer appear?</summary><p>Check that the PC is awake, that sharing is turned on in Printly's tray menu, and that both devices are on the same network (guest Wi-Fi often blocks devices from seeing each other).</p></details>
+    <details><summary>Is it really free?</summary><p>Yes. Printly is free and open source, with no ads, subscriptions or accounts.</p></details>
+  </section>
+</main>
+
+<footer>
+  <img src="logo.svg" alt="" width="28" height="28">
+  <p>Printly is made by <strong>MiniTools.Team</strong>.<br>
+  <a href="https://github.com/cyberbuzzytb/Printly">Source code</a> · <a href="https://github.com/cyberbuzzytb/Printly/releases">Releases</a> · <a href="https://github.com/cyberbuzzytb/Printly/blob/main/LICENSE">License</a></p>
+  <p class="small">AirPrint and iPhone are trademarks of Apple Inc. Android is a trademark of Google LLC. Mopria is a trademark of the Mopria Alliance. Printly is not affiliated with them.</p>
+</footer>
+</body>
+</html>

@@ -1,6 +1,8 @@
+<p align="center"><img src="assets/printly.svg" width="112" alt="Printly logo"></p>
+
 # Printly
 
-Free, open-source AirPrint for Windows. Share Windows printers with iPhone and iPad (and other IPP clients) over your local network. Documents stay on your PC and local network; no account, subscription, or cloud printing service.
+Free, open-source AirPrint and Android printing for Windows and Linux. Share your printers with iPhone, iPad and Android phones (and other IPP clients) over your local network. Documents stay on your PC and local network; no account, subscription, or cloud printing service.
 
 ## Install
 
@@ -31,11 +33,21 @@ Paper sizes, color and duplex options reflect what the Windows driver reports. S
 
 Bonjour/mDNS advertises `_ipp._tcp` with the AirPrint `_universal` subtype on every active network adapter, answering each with that adapter's own address (so VPN, Hyper-V or multiple adapters don't hide the printer). IPP listens on TCP 631, falling back to 8631, 8632, then 18631.
 
-Accepted documents: PDF, Apple Raster (URF), JPEG and PNG. The phone gets an answer immediately and the job prints in the background, one job at a time per printer, so slow printers no longer cause iOS to resend jobs. Printing uses the Windows GDI path: PDF pages are drawn as vectors by PDFium, photos by GDI+ (with EXIF rotation), and Apple Raster pages as images. Content already shaped like the paper is placed at true size; anything else is scaled to fit. The installed printer driver does the device-specific work.
+Accepted documents: PDF, Apple Raster (URF), PWG Raster, PCLm, JPEG and PNG. The phone gets an answer immediately and the job prints in the background, one job at a time per printer, so slow printers no longer cause iOS to resend jobs. Printing uses the Windows GDI path: PDF pages are drawn as vectors by PDFium, photos by GDI+ (with EXIF rotation), and Apple Raster pages as images. Content already shaped like the paper is placed at true size; anything else is scaled to fit. The installed printer driver does the device-specific work.
 
 Page ranges chosen on the phone are honoured for PDFs. Printer problems Windows reports (out of paper, paper jam, door open, ink low) are shown on the phone as warnings, while the queue stays ready so jobs can wait in Windows until the printer is fixed. A completed job means Windows accepted it, not that paper physically came out. Limits: 256 MB per upload and 500 pages per PDF.
 
 Diagnostics go to `%ProgramData%\Printly\protocol.log` (rotated at 2 MB) and the print history to `history.csv` next to it (time, printer, document name, sender and result; rotated at 5 MB, clearable from settings). Document contents are never logged. There is no telemetry.
+
+## Android
+
+Android phones and tablets print to Printly without an extra app. Printly speaks IPP Everywhere, the open standard used by Android's built-in **Default Print Service** (Android 8 and later) and the **Mopria Print Service**:
+
+1. Keep the PC awake and on the same Wi-Fi as the phone.
+2. Open a document or photo, tap **Print** (or Share, then Print), choose **All printers** if needed, and pick your printer.
+3. If the printer doesn't appear, turn on **Default Print Service** in Android Settings (search for "Printing"), or install the free Mopria Print Service from Google Play.
+
+Android sends pages as PWG Raster or PCLm; Printly decodes them and prints through the same driver path as everything else. Options chosen on the phone (paper size, colour, two-sided, copies) are honoured.
 
 ## Linux
 
