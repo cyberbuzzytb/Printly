@@ -12,7 +12,7 @@
     <AssemblyName>PrintlyTray</AssemblyName>
     <RootNamespace>Printly.Tray</RootNamespace>
     <Version>0.3.0</Version>
-    <ApplicationIcon>..\Printly\Assets\printly.ico</ApplicationIcon>
+    <ApplicationIcon>..\assets\printly.ico</ApplicationIcon>
     <ApplicationManifest>Tray.manifest</ApplicationManifest>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
@@ -23,7 +23,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="..\Printly\Assets\printly.ico" Link="printly.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\assets\printly.ico" Link="printly.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

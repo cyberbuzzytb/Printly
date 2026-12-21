@@ -12,7 +12,7 @@
     <AssemblyName>PrintlyService</AssemblyName>
     <RootNamespace>Printly.Service</RootNamespace>
     <Version>0.3.0</Version>
-    <ApplicationIcon>..\Printly\Assets\printly.ico</ApplicationIcon>
+    <ApplicationIcon>..\assets\printly.ico</ApplicationIcon>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>

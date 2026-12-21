@@ -4,7 +4,7 @@ param(
     [switch]$AllPorts,
     [ValidateSet(631, 8631, 8632, 18631)]
     [int]$Port = 631,
-    [string]$LogPath = (Join-Path $env:LOCALAPPDATA 'Printly\firewall-setup.log')
+    [string]$LogPath = (Join-Path $env:ProgramData 'Printly\firewall-setup.log')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,9 +13,9 @@ try {
     New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
     "$(Get-Date -Format o) Starting firewall setup. Port=$Port ProgramPath=$ProgramPath" | Set-Content -LiteralPath $LogPath
 
-    $exe = if ([string]::IsNullOrWhiteSpace($ProgramPath)) { Join-Path $PSScriptRoot 'Printly.exe' } else { $ProgramPath }
+    $exe = if ([string]::IsNullOrWhiteSpace($ProgramPath)) { Join-Path $PSScriptRoot 'PrintlyService.exe' } else { $ProgramPath }
     if (-not (Test-Path -LiteralPath $exe)) {
-        throw "Printly.exe was not found at '$exe'."
+        throw "PrintlyService.exe was not found at '$exe'."
     }
     $exe = (Resolve-Path -LiteralPath $exe).Path
 

@@ -1,5 +1,5 @@
 Add-Type -AssemblyName System.Drawing
-$destination=Join-Path $PSScriptRoot '..\Printly\Assets'
+$destination=Join-Path $PSScriptRoot '..\assets'
 $frames=@()
 foreach($size in @(16,24,32,48,64,128,256)) {
  $b=[System.Drawing.Bitmap]::new($size,$size); $g=[System.Drawing.Graphics]::FromImage($b); $g.SmoothingMode='AntiAlias'; $g.ScaleTransform($size/256.0,$size/256.0)
