@@ -11,7 +11,7 @@
     <AssemblyName>Printly</AssemblyName>
     <RootNamespace>Printly</RootNamespace>
     <Version>0.2.0</Version>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationManifest>App.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
