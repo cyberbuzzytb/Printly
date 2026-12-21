@@ -57,7 +57,8 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 hdc = Gdi.CreateDC("WINSPOOL", printer.Name, null, devMode);
                 if (hdc == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), $"Windows could not open printer '{printer.Name}'.");
                 var info = new Gdi.DOCINFOW { cbSize = Marshal.SizeOf<Gdi.DOCINFOW>(), lpszDocName = docName };
-                if (Gdi.StartDoc(hdc, info) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows refused to start the print job.");
+                int spoolerJob = Gdi.StartDoc(hdc, info);
+                if (spoolerJob <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows refused to start the print job.");
                 started = true;
                 var area = PrintableArea.Of(hdc);
                 int pagesSent = 0;
@@ -86,7 +87,8 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 }
                 if (Gdi.EndDoc(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not finish the print job.");
                 started = false;
-                log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} pages-selected={PageRange.Describe(ranges)} pass={job.Options.Pass} rotated={rotate}");
+                if (job.Report.WaitUntilPrinted) job.Report.Printed = SpoolerWatch.WaitUntilPrinted(printer.Name, (uint)spoolerJob, job.Report.Status, log, token);
+                log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} pages-selected={PageRange.Describe(ranges)} pass={job.Options.Pass} rotated={rotate} confirmed={job.Report.Printed}");
             }
             finally
             {

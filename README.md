@@ -27,7 +27,7 @@ The small Printly icon in the notification area gives quick controls: **Open set
 - set per-printer defaults for paper size, color, one/two-sided, quality and copies (choices made on the phone always win);
 - rename a printer and set its location as phones see them (for example "Kitchen printer"); renaming never breaks phones that already added it;
 - turn on **Save as PDF**, a printer that saves what you print from your phone into a folder on this PC (default `C:\Users\Public\Documents\Printly`; pick a OneDrive, Dropbox or Google Drive folder to sync it). It is off until you turn it on. Anyone with an account on the PC can open files in the default Public folder, so choose a private folder if that matters;
-- turn on **two-sided by hand** for printers that can't print both sides themselves: phones then offer two-sided printing, Printly prints the fronts, and you turn the stack over and press **Continue** in the tray notification, on the settings page, or on the phone (the job's status links to a page like `http://yourpc.local:631/flip/…`). The backs are skipped if nobody continues within 10 minutes. Two options fix the page order and direction for your printer;
+- turn on **two-sided by hand** for printers that can't print both sides themselves: phones then offer two-sided printing, Printly prints the fronts and waits until they are really out of the printer (it shows when the printer is offline or out of paper). Then it asks you to turn the stack over and press **Continue**: a window comes up on the PC, or use the tray menu, the settings page, or your phone. On an iPhone, open the address shown in the settings page (like `http://yourpc.local:631/flip`) once and add it to your Home Screen; the Continue button appears there when the fronts are done. The backs are skipped if nobody continues within 10 minutes. Two options fix the page order and direction for your printer;
 - see recent jobs, download the print history as CSV, copy a diagnostics report for bug reports, and read the protocol log.
 
 Paper sizes, color and duplex options reflect what the Windows driver reports. Settings live in `%ProgramData%\Printly\settings.json`; Windows printer defaults are not modified.
@@ -100,7 +100,7 @@ Printly is an independent implementation built from public specifications: IPP/2
 
 Printly is Copyright © 2026 MiniTools.Team and licensed under the [GNU General Public License v3](LICENSE): you can use, study, share and change it, and anything you distribute that is based on it must stay under the GPL v3 with its source available. See [third-party notices](THIRD-PARTY-NOTICES.md) for the components it ships.
 
-Printing has been confirmed from an iPhone to an HP Ink Tank 310 series on Windows. Android printing and two-sided printing by hand (0.5.0) pass the protocol tests; tests from a real Android phone and a real hand-flipped job are still to come.
+Printing has been confirmed from an iPhone to an HP Ink Tank 310 series on Windows. Android printing has been confirmed from a real Android phone. Two-sided printing by hand passes the protocol tests and was tried once on paper; the fixes since then still need a paper test.
 
 ## Credits
 

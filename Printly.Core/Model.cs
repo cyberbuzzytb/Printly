@@ -127,6 +127,18 @@ public sealed class PrintReport
 {
     /// <summary>Back sides that still need printing after a front pass, or -1 when the sink can't tell.</summary>
     public int BackSides { get; set; } = -1;
+
+    /// <summary>
+    /// Set when the sink should not return until the printer has finished the pages (not just accepted them),
+    /// as two-sided printing by hand needs: the owner must not flip a stack that is still coming out.
+    /// </summary>
+    public bool WaitUntilPrinted { get; init; }
+
+    /// <summary>True when the sink saw the printer finish the pages; false when it could only hand them over.</summary>
+    public bool Printed { get; set; }
+
+    /// <summary>Progress for the owner while the sink waits, such as "The printer is offline".</summary>
+    public Action<string>? Status { get; init; }
 }
 
 /// <summary>An inclusive, 1-based page range from the IPP page-ranges attribute.</summary>

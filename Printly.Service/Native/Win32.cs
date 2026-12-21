@@ -36,6 +36,36 @@ internal static partial class Winspool
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool ClosePrinter(nint handle);
 
+    public const uint JOB_STATUS_PAUSED = 0x1, JOB_STATUS_ERROR = 0x2, JOB_STATUS_DELETING = 0x4, JOB_STATUS_SPOOLING = 0x8, JOB_STATUS_PRINTING = 0x10,
+        JOB_STATUS_OFFLINE = 0x20, JOB_STATUS_PAPEROUT = 0x40, JOB_STATUS_PRINTED = 0x80, JOB_STATUS_DELETED = 0x100, JOB_STATUS_BLOCKED_DEVQ = 0x200,
+        JOB_STATUS_USER_INTERVENTION = 0x400, JOB_STATUS_COMPLETE = 0x1000;
+    public const uint PRINTER_ATTRIBUTE_WORK_OFFLINE = 0x400;
+    public const int JOB_CONTROL_DELETE = 5, ERROR_INVALID_PARAMETER = 87;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SYSTEMTIME { public ushort Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct JOB_INFO_1
+    {
+        public uint JobId;
+        public nint pPrinterName, pMachineName, pUserName, pDocument, pDatatype, pStatus;
+        public uint Status, Priority, Position, TotalPages, PagesPrinted;
+        public SYSTEMTIME Submitted;
+    }
+
+    [LibraryImport("winspool.drv", EntryPoint = "GetJobW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetJob(nint printer, uint jobId, int level, nint buffer, int size, out int needed);
+
+    [LibraryImport("winspool.drv", EntryPoint = "SetJobW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetJob(nint printer, uint jobId, int level, nint info, int command);
+
+    [LibraryImport("winspool.drv", EntryPoint = "GetPrinterW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetPrinter(nint printer, int level, nint buffer, int size, out int needed);
+
     [LibraryImport("winspool.drv", EntryPoint = "DocumentPropertiesW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial int DocumentProperties(nint hwnd, nint printer, string deviceName, nint devModeOutput, nint devModeInput, int mode);
 

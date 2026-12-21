@@ -59,7 +59,7 @@ public class ManualDuplexTests
         Assert.NotNull(flip);
         Assert.Equal(26, flip!.Code.Length);
         Assert.Equal(DuplexPass.Fronts, Assert.Single(sink.Jobs).Options.Pass);
-        Assert.Contains("/flip/" + flip.Code, service.Jobs.Get(id)!.Message);
+        Assert.Contains("testhost.local:631/flip", service.Jobs.Get(id)!.Message);
         Assert.Equal(JobState.Processing, service.Jobs.Get(id)!.State);
 
         Assert.False(service.Jobs.Flips.Answer("wrong-code", true));
@@ -138,5 +138,96 @@ public class ManualDuplexTests
         var job = await Eventually(() => service.Jobs.Get(id)!, j => JobState.IsTerminal(j.State));
         Assert.Equal(JobState.Completed, job.State);
         Assert.Equal(2, sink.Jobs.Count);
+    }
+
+    /// <summary>A sink like the Windows/CUPS ones: it holds each pass until the "printer" has finished the paper.</summary>
+    private sealed class PaperSink : IPrintSink
+    {
+        public List<PrintJobRequest> Jobs { get; } = [];
+        public TaskCompletionSource PaperOut { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task PrintAsync(PrintJobRequest job, CancellationToken token)
+        {
+            lock (Jobs) Jobs.Add(job);
+            Assert.True(job.Report.WaitUntilPrinted);
+            job.Report.Status?.Invoke("Waiting for the printer: it is offline or not connected");
+            await PaperOut.Task.WaitAsync(token);
+            if (job.Options.Pass == DuplexPass.Fronts) job.Report.BackSides = 1;
+            job.Report.Printed = true;
+            PaperOut = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    private static async Task<(string Head, string Body)> Raw(int port, string raw)
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(raw));
+        var (head, body) = await Http.ReadResponse(stream);
+        return (head, Encoding.UTF8.GetString(body));
+    }
+
+    [Fact]
+    public async Task AsksForTheFlipOnlyAfterThePaperIsOutThenPrintsBacksFromTheBookmarkPage()
+    {
+        var sink = new PaperSink();
+        var service = new IppPrinterService(() => [ByHand], sink, "testhost.local") { Port = 631 };
+        service.Jobs.FlipUrl = code => code.Length == 0 ? "http://testhost.local:631/flip" : "http://testhost.local:631/flip/" + code;
+        var server = new IppHttpServer(service);
+        server.Start([0]);
+        await using var _ = server;
+
+        var idle = await Raw(server.Port, "GET /flip HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        Assert.StartsWith("HTTP/1.1 200", idle.Head);
+        Assert.Contains("Nothing to flip right now", idle.Body);
+        Assert.Contains("http-equiv=\"refresh\"", idle.Body);
+
+        var response = Send(service, Request(IppOperation.PrintJob, Uri, jobAttributes: g => g.Add("sides", IppValue.Str(IppTag.Keyword, "two-sided-long-edge"))), Pdf);
+        int id = response.Int("job-id")!.Value;
+
+        // The printer is offline: the owner sees that, and nobody is asked to flip a stack that hasn't printed.
+        var offline = await Eventually(() => service.Jobs.Get(id)!.Message, m => m.Contains("offline"));
+        Assert.Contains("offline", offline);
+        await Task.Delay(200);
+        Assert.Empty(service.Jobs.Flips.Pending);
+        Assert.Contains("Nothing to flip", (await Raw(server.Port, "GET /flip HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")).Body);
+
+        sink.PaperOut.SetResult();
+        var flip = await Eventually(() => service.Jobs.Flips.Pending.FirstOrDefault(), f => f is not null);
+        Assert.StartsWith("Fronts printed.", service.Jobs.Get(id)!.Message);
+        Assert.Contains("http://testhost.local:631/flip", service.Jobs.Get(id)!.Message);
+
+        var hub = await Raw(server.Port, "GET /flip HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        Assert.Contains($"action=\"/flip/{flip!.Code}\"", hub.Body);
+        Assert.DoesNotContain("http-equiv=\"refresh\"", hub.Body);
+
+        const string form = "action=continue";
+        var posted = await Raw(server.Port, $"POST /flip/{flip.Code} HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {form.Length}\r\nConnection: close\r\n\r\n{form}");
+        Assert.Contains("Printing the back sides", posted.Body);
+
+        // The backs are followed to the end as well; the job only completes once they're out.
+        await Eventually(() => sink.Jobs.Count, c => c == 2);
+        Assert.Equal(DuplexPass.Backs, sink.Jobs[1].Options.Pass);
+        await Task.Delay(100);
+        Assert.Equal(JobState.Processing, service.Jobs.Get(id)!.State);
+        sink.PaperOut.SetResult();
+        var job = await Eventually(() => service.Jobs.Get(id)!, j => JobState.IsTerminal(j.State));
+        Assert.Equal(JobState.Completed, job.State);
+        Assert.Equal("Printed both sides", job.Message);
+    }
+
+    [Fact]
+    public async Task CancelJobWhileThePrinterIsOfflineStopsWaiting()
+    {
+        var sink = new PaperSink();
+        var service = new IppPrinterService(() => [ByHand], sink, "testhost.local") { Port = 631 };
+        var response = Send(service, Request(IppOperation.PrintJob, Uri, jobAttributes: g => g.Add("sides", IppValue.Str(IppTag.Keyword, "two-sided-long-edge"))), Pdf);
+        int id = response.Int("job-id")!.Value;
+        await Eventually(() => service.Jobs.Get(id)!.Message, m => m.Contains("offline"));
+        Send(service, Request(IppOperation.CancelJob, Uri, operationAttributes: g => g.Add("job-id", IppValue.Int(id))));
+        var job = await Eventually(() => service.Jobs.Get(id)!, j => JobState.IsTerminal(j.State));
+        Assert.Equal(JobState.Canceled, job.State);
+        Assert.Empty(service.Jobs.Flips.Pending);
     }
 }

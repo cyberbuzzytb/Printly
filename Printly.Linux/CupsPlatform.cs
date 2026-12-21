@@ -122,7 +122,53 @@ internal sealed class CupsPlatform : IPrinterPlatform
             var response = await cups.SendAsync("/printers/" + Uri.EscapeDataString(printer.Name), request, document, token);
             if (response.Code >= 0x0400)
                 throw new InvalidOperationException($"CUPS refused the job: {response.String("status-message") ?? "status 0x" + response.Code.ToString("X4")}");
-            log($"PRINTED job={job.JobId} printer={printer.Name} cups-job={response.Int("job-id")} format={format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} copies={job.Options.Copies} pages={PageRange.Describe(job.Options.PageRanges)}");
+            if (job.Report.WaitUntilPrinted && response.Int("job-id") is int cupsJob)
+                job.Report.Printed = await WaitUntilPrintedAsync(printer.Name, cupsJob, job, token);
+            log($"PRINTED job={job.JobId} printer={printer.Name} cups-job={response.Int("job-id")} format={format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} copies={job.Options.Copies} pages={PageRange.Describe(job.Options.PageRanges)} pass={job.Options.Pass} confirmed={job.Report.Printed}");
+        }
+
+        /// <summary>Follows the CUPS job until it completes, so a two-sided-by-hand flip is only asked for once the paper is out.</summary>
+        private async Task<bool> WaitUntilPrintedAsync(string queue, int cupsJob, PrintJobRequest job, CancellationToken token)
+        {
+            string uri = "ipp://localhost/printers/" + Uri.EscapeDataString(queue);
+            string path = "/printers/" + Uri.EscapeDataString(queue);
+            string? last = null;
+            while (true)
+            {
+                if (token.IsCancellationRequested)
+                {
+                    try { await cups.SendAsync(path, CupsClient.Request(IppOperation.CancelJob, uri, op => op.Add("job-id", Int(cupsJob)), user: job.UserName), [], CancellationToken.None); }
+                    catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException) { }
+                    token.ThrowIfCancellationRequested();
+                }
+                IppMessage state;
+                try
+                {
+                    state = await cups.SendAsync(path, CupsClient.Request(IppOperation.GetJobAttributes, uri, op => op
+                        .Add("job-id", Int(cupsJob))
+                        .Add(new IppAttribute("requested-attributes", Str(IppTag.Keyword, "job-state"), Str(IppTag.Keyword, "job-printer-state-message"))), user: job.UserName), [], token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { continue; }
+                if (state.Code >= 0x0400) return false;
+                switch (state.Int("job-state"))
+                {
+                    case 9: return true;
+                    case 7: throw new InvalidOperationException("The job was canceled in CUPS.");
+                    case 8: throw new InvalidOperationException("CUPS could not print the job" + (state.String("job-printer-state-message") is { Length: > 0 } why ? ": " + why : "."));
+                    case null: return false;
+                    case int s:
+                        string message = s switch
+                        {
+                            5 => "Printing",
+                            6 => "The printer needs attention" + (state.String("job-printer-state-message") is { Length: > 0 } m ? ": " + m : ""),
+                            4 => "Held in the CUPS queue",
+                            _ => "Waiting in the CUPS queue",
+                        };
+                        if (message != last) { last = message; job.Report.Status?.Invoke(message); }
+                        break;
+                }
+                try { await Task.Delay(1000, token); } catch (OperationCanceledException) { }
+            }
         }
     }
 }

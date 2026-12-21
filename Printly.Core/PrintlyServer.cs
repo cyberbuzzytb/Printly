@@ -24,7 +24,7 @@ public sealed class PrintlyServer : IAsyncDisposable
         this.log = log ?? (_ => { });
         HostName = hostName;
         Printer = new IppPrinterService(printers, sink, hostName);
-        Printer.Jobs.FlipUrl = code => $"http://{HostName}:{Port}/flip/{code}";
+        Printer.Jobs.FlipUrl = code => code.Length == 0 ? $"http://{HostName}:{Port}/flip" : $"http://{HostName}:{Port}/flip/{code}";
     }
 
     public void Start(IReadOnlyList<int>? ports = null)

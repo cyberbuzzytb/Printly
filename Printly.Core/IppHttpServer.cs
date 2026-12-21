@@ -149,7 +149,7 @@ public sealed class IppHttpServer : IAsyncDisposable
         string path = head.Target;
         if (Uri.TryCreate(path, UriKind.Absolute, out var absolute) && absolute.Scheme is "http" or "ipp") path = absolute.PathAndQuery;
 
-        if (path.StartsWith("/flip/", StringComparison.Ordinal) && head.Method is "GET" or "HEAD" or "POST")
+        if ((path.StartsWith("/flip/", StringComparison.Ordinal) || path == "/flip" || path.StartsWith("/flip?", StringComparison.Ordinal)) && head.Method is "GET" or "HEAD" or "POST")
             return await FlipAsync(stream, head, path, keepAlive, token);
 
         if (head.Method == "POST")
@@ -226,10 +226,10 @@ public sealed class IppHttpServer : IAsyncDisposable
     /// </summary>
     private async Task<bool> FlipAsync(NetworkStream stream, HttpRequestHead head, string path, bool keepAlive, CancellationToken token)
     {
-        string code = path["/flip/".Length..].Split('?', '/')[0];
+        string code = path.StartsWith("/flip/", StringComparison.Ordinal) ? path["/flip/".Length..].Split('?', '/')[0] : "";
         var flips = service.Jobs.Flips;
         string? done = null;
-        if (head.Method == "POST")
+        if (head.Method == "POST" && code.Length > 0)
         {
             byte[] body = await ReadBodyAsync(stream, head, 4096, token);
             string form = Encoding.ASCII.GetString(body);
@@ -243,27 +243,53 @@ public sealed class IppHttpServer : IAsyncDisposable
         }
         else await DrainAsync(stream, head, token);
 
-        var flip = flips.Find(code);
-        var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Printly: flip the pages</title>"
+        var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            + "<meta name=\"apple-mobile-web-app-title\" content=\"Printly flip\"><title>Printly: flip the pages</title>"
             + "<style>body{font:17px/1.5 system-ui,-apple-system,sans-serif;max-width:30em;margin:2em auto;padding:0 1.2em;color:#1d1b26}h1{font-size:1.4em}"
-            + "button{font:inherit;width:100%;padding:.9em;border-radius:12px;border:0;margin:.4em 0;cursor:pointer}.go{background:#6d4aff;color:#fff;font-weight:600}.no{background:#eee}"
-            + "@media(prefers-color-scheme:dark){body{background:#14131a;color:#ece9f5}.no{background:#2d2a3a;color:#ece9f5}}</style></head><body>");
-        if (done is not null) sb.Append("<h1>").Append(done).Append("</h1><p>You can close this page.</p>");
-        else if (flip is null) sb.Append("<h1>Nothing to continue</h1><p>This job already finished, was canceled, or waited more than 10 minutes. Only the front sides were printed.</p>");
+            + "button{font:inherit;width:100%;padding:.9em;border-radius:12px;border:0;margin:.4em 0;cursor:pointer}.go{background:#0e7490;color:#fff;font-weight:600}.no{background:#eee}"
+            + "section{border-top:1px solid #8884;margin-top:1.2em}.hint{opacity:.7;font-size:.9em}"
+            + "@media(prefers-color-scheme:dark){body{background:#14131a;color:#ece9f5}.no{background:#2d2a3a;color:#ece9f5}}</style>");
+        int status = 200;
+        if (code.Length == 0)
+        {
+            // The page to keep open or add to the Home Screen: phones can't open a page by themselves when a job reaches the flip.
+            var waiting = flips.Pending;
+            if (waiting.Count == 0) sb.Append("<meta http-equiv=\"refresh\" content=\"5\">");
+            sb.Append("</head><body>");
+            if (waiting.Count == 0)
+                sb.Append("<h1>Nothing to flip right now</h1><p>Keep this page open, or add it to your Home Screen (Share, then Add to Home Screen). ")
+                  .Append("When the front sides of a two-sided job have printed, a Continue button shows up here.</p><p class=\"hint\">This page checks again every few seconds.</p>");
+            else
+            {
+                sb.Append("<h1>Flip the pages</h1>");
+                foreach (var flip in waiting) AppendFlip(sb, flip, "/flip/" + flip.Code, waiting.Count > 1);
+            }
+        }
         else
         {
-            sb.Append("<h1>Flip the pages</h1><p>The front sides of <b>").Append(WebUtility.HtmlEncode(flip.JobName)).Append("</b> are printed on <b>")
-              .Append(WebUtility.HtmlEncode(service.Routes.Values.FirstOrDefault(p => p.Name == flip.Printer)?.Title ?? flip.Printer)).Append("</b>.</p><ol><li>Take the printed stack out without changing its order.</li>")
-              .Append("<li>Turn it over and put it back in the paper tray.</li><li>Press Continue.</li></ol>")
-              .Append("<form method=\"post\"><button class=\"go\" name=\"action\" value=\"continue\">Continue: print the back sides</button>")
-              .Append("<button class=\"no\" name=\"action\" value=\"cancel\">Cancel the back sides</button></form>")
-              .Append("<p style=\"opacity:.7;font-size:.9em\">If nobody presses Continue by ").Append(flip.Expires.ToLocalTime().ToString("t", CultureInfo.CurrentCulture))
-              .Append(", the back sides are skipped.</p>");
+            var flip = flips.Find(code);
+            sb.Append("</head><body>");
+            if (done is not null) sb.Append("<h1>").Append(done).Append("</h1><p><a href=\"/flip\">Back to the flip page</a></p>");
+            else if (flip is null) { status = 404; sb.Append("<h1>Nothing to continue</h1><p>This job already finished, was canceled, or waited more than 10 minutes.</p><p><a href=\"/flip\">Open the flip page</a></p>"); }
+            else { sb.Append("<h1>Flip the pages</h1>"); AppendFlip(sb, flip, "", false); }
         }
         var page = Encoding.UTF8.GetBytes(sb.Append("</body></html>").ToString());
-        await WriteResponseAsync(stream, flip is null && done is null ? 404 : 200, "text/html; charset=utf-8", head.Method == "HEAD" ? [] : page, keepAlive, token, page.Length,
+        await WriteResponseAsync(stream, status, "text/html; charset=utf-8", head.Method == "HEAD" ? [] : page, keepAlive, token, page.Length,
             extraHeaders: "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n");
         return keepAlive;
+    }
+
+    private void AppendFlip(StringBuilder sb, PendingFlip flip, string action, bool several)
+    {
+        string printer = service.Routes.Values.FirstOrDefault(p => p.Name == flip.Printer)?.Title ?? flip.Printer;
+        if (several) sb.Append("<section>");
+        sb.Append("<p>The front sides of <b>").Append(WebUtility.HtmlEncode(flip.JobName)).Append("</b> are printed on <b>").Append(WebUtility.HtmlEncode(printer)).Append("</b>.</p>")
+          .Append("<ol><li>Take the printed stack out without changing its order.</li><li>Turn it over and put it back in the paper tray.</li><li>Press Continue.</li></ol>")
+          .Append("<form method=\"post\"").Append(action.Length > 0 ? " action=\"" + action + "\"" : "").Append("><button class=\"go\" name=\"action\" value=\"continue\">Continue: print the back sides</button>")
+          .Append("<button class=\"no\" name=\"action\" value=\"cancel\">Cancel the back sides</button></form>")
+          .Append("<p class=\"hint\">If nobody presses Continue by ").Append(flip.Expires.ToLocalTime().ToString("t", CultureInfo.CurrentCulture))
+          .Append(", the back sides are skipped.</p>");
+        if (several) sb.Append("</section>");
     }
 
     private string StatusPage()

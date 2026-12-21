@@ -281,7 +281,12 @@ public sealed class PrintlyController : BackgroundService
     }
 
     /// <summary>Continue or cancel the back sides of a manual two-sided job (tray, settings page).</summary>
-    public bool AnswerFlip(FlipRequest request) => server?.Printer.Jobs.Flips.Answer(request.Code, request.Proceed) ?? false;
+    public bool AnswerFlip(FlipRequest request)
+    {
+        bool answered = server?.Printer.Jobs.Flips.Answer(request.Code, request.Proceed) ?? false;
+        Log($"FLIP from this PC {(request.Proceed ? "continue" : "cancel")} {(answered ? "accepted" : "no such waiting job")}");
+        return answered;
+    }
 
     private string InstanceName(string queue, string? displayName) =>
         string.IsNullOrWhiteSpace(displayName) ? queue + " @ " + HostName.Replace(".local", "", StringComparison.OrdinalIgnoreCase) : displayName.Trim();

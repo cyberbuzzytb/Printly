@@ -173,7 +173,8 @@
       if (p.manualTwoSided) {
         card.append(el("div", { style: "margin-left:24px" },
           check(p.backsReversed, "Print the back sides last page first (right for most printers; try a 4-page document)", v => ({ backsReversed: v })),
-          check(p.backsRotated, "Turn the back sides upside down (if they come out the wrong way up)", v => ({ backsRotated: v }))));
+          check(p.backsRotated, "Turn the back sides upside down (if they come out the wrong way up)", v => ({ backsRotated: v })),
+          el("div", { className: "sub", style: "margin-top:8px", textContent: "On your iPhone, open http://" + state.host + ":" + state.port + "/flip once and add it to your Home Screen (Share, then Add to Home Screen). The Continue button appears there when the fronts are done." })));
       }
       if (p.isDuplex) {
         const allow = el("input", { type: "checkbox", checked: p.allowTwoSided });
@@ -202,7 +203,7 @@
       go.addEventListener("click", answer(true)); stop.addEventListener("click", answer(false));
       banners.append(el("div", { className: "banner warn" },
         el("div", { textContent: "“" + f.name + "” on " + f.printer + ": the fronts are printed. Turn the stack over, put it back in the paper tray, then continue. Until " + new Date(f.expires).toLocaleTimeString() + "." }),
-        el("div", { className: "row", style: "margin-top:8px" }, go, stop, el("span", { className: "sub", textContent: "On a phone: " + f.url }))));
+        el("div", { className: "row", style: "margin-top:8px" }, go, stop, el("span", { className: "sub", textContent: "On a phone: http://" + s.host + ":" + s.port + "/flip" }))));
     }
     const list = $("printers"); list.replaceChildren(...s.printers.map(renderPrinter));
     if (!s.printers.length) list.append(el("div", { className: "card sub", textContent: "Windows has no printers installed for all users. Add a printer in Windows Settings, then select Refresh printers." }));

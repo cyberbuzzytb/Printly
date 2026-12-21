@@ -12,7 +12,7 @@ internal static unsafe partial class Native
     public const uint TPM_RIGHTBUTTON = 0x2, TPM_RETURNCMD = 0x100, TPM_NONOTIFY = 0x80;
     public const uint IMAGE_ICON = 1, LR_LOADFROMFILE = 0x10, LR_DEFAULTSIZE = 0x40;
     public const int SW_SHOWNORMAL = 1;
-    public const uint MB_OK = 0, MB_ICONWARNING = 0x30, MB_OKCANCEL = 1, MB_ICONQUESTION = 0x20, MB_SETFOREGROUND = 0x10000, IDOK = 1;
+    public const uint MB_OK = 0, MB_ICONWARNING = 0x30, MB_OKCANCEL = 1, MB_ICONQUESTION = 0x20, MB_SETFOREGROUND = 0x10000, MB_TOPMOST = 0x40000, IDOK = 1, WM_CLOSE = 0x10;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct WNDCLASSEXW
@@ -66,6 +66,7 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetCursorPos(out POINT point);
     [LibraryImport("user32.dll")] public static partial nuint SetTimer(nint hwnd, nuint id, uint ms, nint callback);
     [LibraryImport("user32.dll", EntryPoint = "LoadImageW", StringMarshalling = StringMarshalling.Utf16)] public static partial nint LoadImage(nint instance, string name, uint type, int cx, int cy, uint flags);
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowW", StringMarshalling = StringMarshalling.Utf16)] public static partial nint FindWindow(string? className, string windowName);
     [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)] public static partial int MessageBox(nint hwnd, string text, string caption, uint type);
     [LibraryImport("user32.dll")] public static partial int GetSystemMetrics(int index);
     [LibraryImport("shell32.dll", EntryPoint = "Shell_NotifyIconW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool Shell_NotifyIcon(uint message, ref NOTIFYICONDATAW data);

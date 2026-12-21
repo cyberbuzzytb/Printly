@@ -57,7 +57,7 @@ internal static unsafe class Program
             if (msg == TrayMessage)
             {
                 uint evt = (uint)(lParam & 0xFFFF);
-                if (evt is NIN_BALLOONUSERCLICK && balloonFlip is { } clicked) { balloonFlip = null; ConfirmFlip(clicked); }
+                if (evt is NIN_BALLOONUSERCLICK && balloonFlip is { } clicked) { balloonFlip = null; AnswerFlip(clicked, true); }
                 else if (evt is WM_LBUTTONDBLCLK) OpenSettings();
                 else if (evt is WM_RBUTTONUP or WM_CONTEXTMENU or WM_LBUTTONUP or NIN_SELECT or NIN_KEYSELECT) ShowMenu();
                 return 0;
@@ -124,19 +124,51 @@ internal static unsafe class Program
             else Balloon("Printed", $"{job.Name} was sent to {job.Printer}.", NIIF_INFO);
         }
         primed = true;
+        // A dialog that stays open after the job was answered elsewhere (phone, settings page) is closed for the owner.
+        if (askingFlip is { } asking && !s.Flips.Any(f => f.Code == asking.Code)) CloseFlipDialog();
         foreach (var flip in s.Flips)
         {
             if (!announcedFlips.Add(flip.Code)) continue;
             balloonFlip = flip;
             Balloon("Flip the pages", $"The fronts of {flip.Name} are printed. Turn the stack over, put it back in the tray, then click here to print the backs.", NIIF_INFO);
+            // Notifications can be switched off or hidden by Focus, so also ask in a window that comes to the front.
+            if (askingFlip is null) AskFlip(flip);
         }
     }
 
-    private static void ConfirmFlip(TrayFlip flip)
+    private const string FlipDialogTitle = "Printly: flip the pages";
+    private static TrayFlip? askingFlip;
+    private static bool flipDialogClosedByUs;
+
+    private static void AskFlip(TrayFlip flip)
     {
-        int answer = MessageBox(window, $"The front sides of \"{flip.Name}\" are printed on {flip.Printer}.\n\n1. Take the printed stack out without changing its order.\n2. Turn it over and put it back in the paper tray.\n3. Click OK to print the back sides.\n\nClick Cancel to skip the back sides.",
-            "Printly: two-sided printing", MB_OKCANCEL | MB_ICONQUESTION | MB_SETFOREGROUND);
-        Post("/api/flip", JsonSerializer.Serialize(new FlipAnswer(flip.Code, answer == IDOK), TrayJson.Default.FlipAnswer));
+        askingFlip = flip;
+        flipDialogClosedByUs = false;
+        int answer;
+        try
+        {
+            // No owner window: the tray's own window is message-only and can't bring a dialog to the front.
+            answer = MessageBox(0, $"The front sides of \"{flip.Name}\" are printed on {flip.Printer}.\n\n1. Take the printed stack out without changing its order.\n2. Turn it over and put it back in the paper tray.\n3. Click OK to print the back sides.\n\nClick Cancel to skip the back sides.",
+                FlipDialogTitle, MB_OKCANCEL | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST);
+        }
+        finally { askingFlip = null; }
+        if (flipDialogClosedByUs || answer == 0) return;
+        AnswerFlip(flip, answer == IDOK);
+    }
+
+    private static void CloseFlipDialog()
+    {
+        nint dialog = FindWindow("#32770", FlipDialogTitle);
+        if (dialog == 0) return;
+        flipDialogClosedByUs = true;
+        PostMessage(dialog, WM_CLOSE, 0, 0);
+    }
+
+    /// <summary>The menu item and the notification are already a deliberate "Continue", so they answer straight away.</summary>
+    private static void AnswerFlip(TrayFlip flip, bool proceed)
+    {
+        Post("/api/flip", JsonSerializer.Serialize(new FlipAnswer(flip.Code, proceed), TrayJson.Default.FlipAnswer));
+        if (askingFlip?.Code == flip.Code) CloseFlipDialog();
         Poll();
     }
 
@@ -210,7 +242,7 @@ internal static unsafe class Program
                 ShellExecute(0, "open", folder, null, null, SW_SHOWNORMAL);
                 break;
             case >= CmdFlipBase when state is { } current && command - CmdFlipBase < current.Flips.Count:
-                ConfirmFlip(current.Flips[command - CmdFlipBase]);
+                AnswerFlip(current.Flips[command - CmdFlipBase], true);
                 break;
             case >= CmdQueueBase and < CmdFlipBase when command - CmdQueueBase < menuPrinters.Count:
                 // The standard Windows queue window: see, pause or cancel jobs for this printer.

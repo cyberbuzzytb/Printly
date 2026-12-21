@@ -211,22 +211,28 @@ public sealed class JobManager : IAsyncDisposable
     /// </summary>
     private async Task<string> PrintByHandAsync(PrintJob job, byte[] document, CancellationToken token)
     {
-        var fronts = new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, job.Options with { Pass = DuplexPass.Fronts });
+        void Status(string message) { job.Progress(message); Changed?.Invoke(new(job, message)); }
+        var fronts = new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, job.Options with { Pass = DuplexPass.Fronts })
+        {
+            Report = new() { WaitUntilPrinted = true, Status = Status },
+        };
+        Status("Printing the front sides");
         await sink.PrintAsync(fronts, token);
         if (fronts.Report.BackSides == 0) return "Sent to the printer (nothing to print on the back)";
 
         var flip = Flips.Open(job.Id, job.PrinterName, job.Name);
-        string where = FlipUrl is { } url ? " or open " + url(flip.Code) : "";
-        job.Progress($"Fronts printed. Turn the stack over, put it back in the paper tray, then press Continue on the PC{where}.");
+        string where = FlipUrl is { } url ? " or on your phone at " + url("") : "";
+        string done = fronts.Report.Printed ? "Fronts printed. Turn" : "Fronts sent to the printer. When they have all come out, turn";
+        job.Progress($"{done} the stack over, put it back in the paper tray, then press Continue on the PC{where}.");
         Changed?.Invoke(new(job, "Waiting for you to flip the pages"));
         var decision = await Flips.WaitAsync(flip, token);
         if (decision != FlipDecision.Continue)
             return decision == FlipDecision.Cancel ? "Printed the front sides only (backs canceled)" : "Printed the front sides only (no Continue within 10 minutes)";
 
-        job.Progress("Printing the back sides");
-        Changed?.Invoke(new(job, "Printing the back sides"));
-        await sink.PrintAsync(fronts with { Options = job.Options with { Pass = DuplexPass.Backs }, Report = new() }, token);
-        return "Sent to the printer (both sides)";
+        Status("Printing the back sides");
+        var backs = fronts with { Options = job.Options with { Pass = DuplexPass.Backs }, Report = new() { WaitUntilPrinted = true, Status = Status } };
+        await sink.PrintAsync(backs, token);
+        return backs.Report.Printed ? "Printed both sides" : "Sent to the printer (both sides)";
     }
 
     private void Trim()
