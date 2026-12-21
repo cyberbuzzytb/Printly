@@ -12,7 +12,7 @@ namespace Printly.Setup;
 public partial class SetupWindow : Window
 {
     private const string ServiceName = "Printly";
-    private const string Version = "0.5.0";
+    private const string Version = "0.6.0";
     private static readonly string Target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Printly");
     private static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Printly");
     private static readonly string LegacyApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Printly");
