@@ -137,9 +137,11 @@ internal static unsafe class Program
         }
         foreach (string id in s.Handoffs)
             if (startedHandoffs.Add(id)) StartDesktopPrint(id);
+        if (s.ScanWaiting && scanHelper is not { HasExited: false }) { scanHelper?.Dispose(); scanHelper = StartService("--scan-helper"); }
     }
 
     private static readonly HashSet<string> startedHandoffs = [];
+    private static Process? scanHelper;
 
     /// <summary>
     /// Prints a job the service handed over, from this desktop, so the printer driver's own windows (such as HP's
@@ -149,16 +151,21 @@ internal static unsafe class Program
     private static void StartDesktopPrint(string id)
     {
         if (id.Length is 0 or > 64 || !id.All(char.IsAsciiLetterOrDigit)) return;
+        StartService("--print-handoff", id)?.Dispose();
+    }
+
+    /// <summary>Runs the service program as the signed-in user, for work Windows only allows on the desktop.</summary>
+    private static Process? StartService(params string[] arguments)
+    {
         string exe = Path.Combine(AppContext.BaseDirectory, "PrintlyService.exe");
-        if (!File.Exists(exe)) return;
+        if (!File.Exists(exe)) return null;
         try
         {
             var start = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory };
-            start.ArgumentList.Add("--print-handoff");
-            start.ArgumentList.Add(id);
-            Process.Start(start)?.Dispose();
+            foreach (string argument in arguments) start.ArgumentList.Add(argument);
+            return Process.Start(start);
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { Debug.WriteLine(ex); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { Debug.WriteLine(ex); return null; }
     }
 
     private static bool OpenFlipPage(ServiceState s) =>
@@ -366,7 +373,7 @@ internal sealed partial class TrayJson : System.Text.Json.Serialization.JsonSeri
 internal sealed record TrayPrinter(string Name, bool Shared);
 internal sealed record TrayJob(string Key, string Name, string Printer, string State);
 
-internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Running, string? Error, IReadOnlyList<TrayPrinter> Printers, IReadOnlyList<TrayJob> Jobs, string? SaveFolder = null, IReadOnlyList<TrayFlip>? PendingFlips = null, int IppPort = 0, IReadOnlyList<string>? PendingHandoffs = null)
+internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Running, string? Error, IReadOnlyList<TrayPrinter> Printers, IReadOnlyList<TrayJob> Jobs, string? SaveFolder = null, IReadOnlyList<TrayFlip>? PendingFlips = null, int IppPort = 0, IReadOnlyList<string>? PendingHandoffs = null, bool ScanWaiting = false)
 {
     public IReadOnlyList<string> Handoffs => PendingHandoffs ?? [];
     public IReadOnlyList<TrayFlip> Flips => PendingFlips ?? [];
@@ -388,5 +395,6 @@ internal sealed record ServiceState(bool Reachable, bool SharingEnabled, bool Ru
         root.TryGetProperty("port", out var port) && port.ValueKind == JsonValueKind.Number ? port.GetInt32() : 0,
         root.TryGetProperty("handoffs", out var handoffs) && handoffs.ValueKind == JsonValueKind.Array
             ? handoffs.EnumerateArray().Select(x => x.GetString() ?? "").ToList()
-            : null);
+            : null,
+        root.TryGetProperty("scanWaiting", out var scan) && scan.ValueKind == JsonValueKind.True);
 }

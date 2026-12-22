@@ -10,6 +10,7 @@ namespace Printly.Service;
 /// <summary>
 /// Scans through Windows Image Acquisition (WIA), which every Windows scanner driver supports. WIA's scripting objects
 /// are COM automation, which Native AOT can't call, so Windows' own PowerShell runs the two short scripts below.
+/// Runs in the desktop helper, never in the service: Windows denies scanners to low-privilege service accounts.
 /// Values are passed as environment variables, never pasted into the script.
 /// </summary>
 internal sealed class WiaScanner(string spoolDirectory, Action<string> log) : IScannerBackend
@@ -58,7 +59,8 @@ internal sealed class WiaScanner(string spoolDirectory, Action<string> log) : IS
     public async Task<IReadOnlyList<ScannerInfo>> ListAsync(CancellationToken token)
     {
         var (code, output, error) = await RunAsync(ListScript, [], token);
-        if (code != 0) { log("SCAN-LIST " + error); throw new ScanException("Windows could not list its scanners. The Windows Image Acquisition service may be turned off."); }
+        if (code != 0) { log("SCAN-LIST " + error); throw new ScanException(error.Contains("80070005", StringComparison.Ordinal) ? "Windows didn't let Printly use the scanner."
+                : "Windows could not list its scanners. The Windows Image Acquisition service may be turned off."); }
         return Parse(Encoding.ASCII.GetString(output));
     }
 

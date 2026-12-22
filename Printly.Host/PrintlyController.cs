@@ -44,7 +44,8 @@ public sealed class PrintlyController : BackgroundService
         history = new JobHistory(paths.Data);
         settings = store.Load();
         Desktop = new DesktopHandoffs(Log);
-        scans = new ScanDesk(this.platform.CreateScanner(spool, Log), () => settings.ScanEnabled);
+        DesktopScans = new DesktopScans(() => Desktop.Available);
+        scans = new ScanDesk(this.platform.CreateScanner(spool, Log) ?? DesktopScans, () => settings.ScanEnabled);
         CleanSpool();
     }
 
@@ -52,6 +53,9 @@ public sealed class PrintlyController : BackgroundService
 
     /// <summary>Jobs handed to the tray helper so they print from the signed-in desktop.</summary>
     public DesktopHandoffs Desktop { get; }
+
+    /// <summary>Scans done by a helper on the signed-in desktop.</summary>
+    public DesktopScans DesktopScans { get; }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -284,7 +288,7 @@ public sealed class PrintlyController : BackgroundService
             JobView[] jobs; lock (recentJobs) jobs = recentJobs.ToArray();
             return new StateView(typeof(PrintlyController).Assembly.GetName().Version?.ToString(3) ?? "", settings.SharingEnabled, server is not null,
                 HostName, server?.Port ?? 0, error, warning, printers, jobs, SaveFolderState(routes), Flips(), Desktop.Waiting,
-                settings.ScanEnabled, PageAddresses("scan"), PageAddresses("setup"), SetupQr());
+                settings.ScanEnabled, PageAddresses("scan"), PageAddresses("setup"), SetupQr(), DesktopScans.Waiting);
         }
         finally { gate.Release(); }
     }

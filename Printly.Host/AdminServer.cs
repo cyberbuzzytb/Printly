@@ -95,7 +95,7 @@ public sealed class AdminServer(PrintlyController controller, AppPaths paths) : 
         if (!auth.StartsWith("Bearer ", StringComparison.Ordinal) || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(auth[7..].Trim()), Encoding.ASCII.GetBytes(this.token)))
             return Text(401, "The settings link has expired. Open settings again from the Printly tray icon.");
 
-        byte[] body = head.Method == "POST" ? await IppHttpServer.ReadBodyAsync(stream, head, 64 * 1024, token) : [];
+        byte[] body = head.Method == "POST" ? await IppHttpServer.ReadBodyAsync(stream, head, path == "/api/scan-work/done" ? 300L * 1024 * 1024 : 64 * 1024, token) : [];
         if (head.Method == "POST" && !head.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase)) return Text(400, "Expected JSON.");
         try
         {
@@ -108,6 +108,12 @@ public sealed class AdminServer(PrintlyController controller, AppPaths paths) : 
                     var sharing = JsonSerializer.Deserialize(body, PrintlyJson.Default.SharingRequest) ?? throw new JsonException();
                     await controller.SetSharingAsync(sharing.Enabled);
                     return (204, "text/plain", []);
+                case ("GET", "/api/scan-work"):
+                    return await controller.DesktopScans.TakeAsync(TimeSpan.FromSeconds(20), token) is { } work
+                        ? Json(JsonSerializer.SerializeToUtf8Bytes(work, PrintlyJson.Default.ScanWork)) : (204, "text/plain", []);
+                case ("POST", "/api/scan-work/done"):
+                    var scanned = JsonSerializer.Deserialize(body, PrintlyJson.Default.ScanWorkResult) ?? throw new JsonException();
+                    return controller.DesktopScans.Complete(scanned) ? (204, "text/plain", []) : Text(404, "Nobody is waiting for that scan.");
                 case ("POST", "/api/scan"):
                     var scan = JsonSerializer.Deserialize(body, PrintlyJson.Default.SharingRequest) ?? throw new JsonException();
                     await controller.SetScanningAsync(scan.Enabled);

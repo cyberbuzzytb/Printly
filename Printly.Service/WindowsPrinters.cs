@@ -13,7 +13,7 @@ internal sealed class WindowsPlatform : IPrinterPlatform
     public IReadOnlyList<int> IppPorts => IppHttpServer.DefaultPorts;
     public Task<List<PlatformPrinter>> EnumerateAsync(Action<string> log, CancellationToken token) => Task.Run(() => WindowsPrinters.Enumerate(log), token);
     public IPrintSink CreateSink(Func<string, PlatformPrinter?> lookup, string spoolDirectory, Action<string> log) => new GdiPrintSink(lookup, spoolDirectory, log);
-    public IScannerBackend CreateScanner(string spoolDirectory, Action<string> log) => new WiaScanner(spoolDirectory, log);
+    public IScannerBackend? CreateScanner(string spoolDirectory, Action<string> log) => null;
 }
 
 /// <summary>Reads Windows queues through winspool. Safe to call from a service (no System.Printing/WPF).</summary>

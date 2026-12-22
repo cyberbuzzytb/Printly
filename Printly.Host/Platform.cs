@@ -33,7 +33,8 @@ public interface IPrinterPlatform
     IReadOnlyList<int> IppPorts { get; }
     Task<List<PlatformPrinter>> EnumerateAsync(Action<string> log, CancellationToken token);
     IPrintSink CreateSink(Func<string, PlatformPrinter?> lookup, string spoolDirectory, Action<string> log);
-    IScannerBackend CreateScanner(string spoolDirectory, Action<string> log);
+    /// <summary>Scanning from the service itself, or null when only the signed-in desktop may use scanners (Windows).</summary>
+    IScannerBackend? CreateScanner(string spoolDirectory, Action<string> log);
 }
 
 public sealed record AppPaths(string Data)
@@ -66,7 +67,7 @@ public sealed class SimulatedPlatform(IReadOnlyList<int> ports) : IPrinterPlatfo
     public IPrintSink CreateSink(Func<string, PlatformPrinter?> lookup, string spoolDirectory, Action<string> log) => new FolderSink(spoolDirectory);
 
     /// <summary>One pretend scanner that returns a tiny gray picture.</summary>
-    public IScannerBackend CreateScanner(string spoolDirectory, Action<string> log) => new FakeScanner();
+    public IScannerBackend? CreateScanner(string spoolDirectory, Action<string> log) => new FakeScanner();
 
     private sealed class FakeScanner : IScannerBackend
     {

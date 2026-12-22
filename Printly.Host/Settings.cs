@@ -108,7 +108,7 @@ public sealed record StateView(
     string Version, bool SharingEnabled, bool Running, string Host, int Port, string? Error, string? Warning,
     IReadOnlyList<PrinterView> Printers, IReadOnlyList<JobView> Jobs, SaveFolderView SaveFolder, IReadOnlyList<FlipView> Flips,
     IReadOnlyList<string>? Handoffs = null, bool ScanEnabled = false, IReadOnlyList<string>? ScanAddresses = null,
-    IReadOnlyList<string>? SetupAddresses = null, QrView? SetupQr = null);
+    IReadOnlyList<string>? SetupAddresses = null, QrView? SetupQr = null, bool ScanWaiting = false);
 
 /// <summary>A QR code as an SVG path, one unit per module.</summary>
 public sealed record QrView(int Size, string Path);
@@ -140,4 +140,6 @@ public sealed record AdminEndpoint(int Port, string Token);
 [JsonSerializable(typeof(HandoffStatus))]
 [JsonSerializable(typeof(HandoffClaim))]
 [JsonSerializable(typeof(HandoffState))]
+[JsonSerializable(typeof(ScanWork))]
+[JsonSerializable(typeof(ScanWorkResult))]
 public sealed partial class PrintlyJson : JsonSerializerContext;
