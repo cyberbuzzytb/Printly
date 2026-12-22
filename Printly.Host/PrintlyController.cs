@@ -16,7 +16,6 @@ public sealed class PrintlyController : BackgroundService
     private readonly ProtocolLog log;
     private readonly string spool;
     private readonly LinkedList<JobView> recentJobs = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> lastPrints = new(StringComparer.OrdinalIgnoreCase);
     private ServiceSettings settings;
     private readonly IPrinterPlatform platform;
     private List<PlatformPrinter> localPrinters = [];
@@ -79,62 +78,10 @@ public sealed class PrintlyController : BackgroundService
         {
             localPrinters = found;
             bool changed = MergeNewPrinters();
-            changed |= RecordPrints();
             if (changed) store.Save(settings);
             await ApplyAsync();
-            PrintInkCarePages();
         }
         finally { gate.Release(); }
-    }
-
-    /// <summary>Moves print times noted by finished jobs into the saved settings. Caller holds the gate.</summary>
-    private bool RecordPrints()
-    {
-        bool changed = false;
-        foreach (var saved in settings.Printers)
-        {
-            if (!lastPrints.TryRemove(saved.Name, out var time) || saved.InkCareDays == 0) continue;
-            saved.LastPrinted = time;
-            changed = true;
-        }
-        return changed;
-    }
-
-    /// <summary>Prints an ink care page on each printer that has been idle for too long. Caller holds the gate.</summary>
-    private void PrintInkCarePages()
-    {
-        if (server is not { } live) return;
-        foreach (var saved in settings.Printers)
-        {
-            if (!InkCare.IsDue(saved.InkCareDays, saved.LastPrinted, DateTimeOffset.Now)) continue;
-            // Extra printers share the queue; the printer itself is the one with the queue's own name.
-            if (shared.FirstOrDefault(p => p.Name.Equals(saved.Name, StringComparison.OrdinalIgnoreCase)) is not { } printer) continue;
-            if (printer.StatusMessage is "Offline" or "Out of paper" or "Paper jam" or "Door open" or "Paused" or "Error" || printer.StatusMessage.StartsWith("Stopped", StringComparison.Ordinal)) continue;
-            // Count the attempt before printing, so a failing printer gets one page per period instead of one every refresh.
-            saved.LastPrinted = DateTimeOffset.Now;
-            store.Save(settings);
-            string media = printer.EffectiveDefaultMedia;
-            var paper = MediaCatalog.Find(media) ?? MediaCatalog.Find(MediaCatalog.FallbackPwg)!;
-            Log($"INK-CARE printer={printer.Name} after {saved.InkCareDays} days without printing");
-            live.Printer.Jobs.Submit(printer, InkCare.JobName, "application/pdf", InkCare.Page(paper, printer.IsColor, DateTimeOffset.Now),
-                new PrintOptions(ColorMode: printer.IsColor ? "color" : "monochrome", Media: media));
-        }
-    }
-
-    /// <summary>The extra printers the owner turned on: the same queue with black and white or pages per sheet already chosen.</summary>
-    private IEnumerable<SharedPrinter> Extras(SharedPrinter printer, PrinterSettings saved)
-    {
-        // Black and white is offered as a printer without colour, so the phone can't switch colour back on.
-        if (saved.ExtraMonochrome && printer.IsColor) yield return Extra("B&W") with { IsColor = false, DefaultColorMode = "monochrome" };
-        if (saved.ExtraTwoPerSheet) yield return Extra("2 per sheet") with { PagesPerSheet = 2 };
-        if (saved.ExtraFourPerSheet) yield return Extra("4 per sheet") with { PagesPerSheet = 4 };
-
-        SharedPrinter Extra(string suffix) => printer with
-        {
-            Name = $"{printer.Name} ({suffix})",
-            QueueName = printer.Name,
-            DisplayName = string.IsNullOrWhiteSpace(printer.DisplayName) ? null : $"{printer.DisplayName.Trim()} ({suffix})",
-        };
     }
 
     /// <summary>Adds settings for queues seen for the first time: physical printers are shared by default.</summary>
@@ -166,13 +113,15 @@ public sealed class PrintlyController : BackgroundService
         {
             var saved = settings.Printers.FirstOrDefault(p => p.Name.Equals(printer.Name, StringComparison.OrdinalIgnoreCase));
             if (saved is null || !saved.Shared) continue;
-            var media = printer.Media.Count > 0 ? printer.Media.ToArray() : MediaCatalog.All.Select(m => m.Pwg).ToArray();
-            var main = new SharedPrinter
+            var media = PapersOf(printer, saved).ToArray();
+            list.Add(new SharedPrinter
             {
                 Name = printer.Name,
                 MakeAndModel = printer.Driver,
                 Location = saved.Location ?? printer.Location,
-                IsColor = printer.IsColor,
+                // Shown as a printer without color, so the phone can't switch color back on.
+                IsColor = printer.IsColor && !saved.AlwaysMonochrome,
+                PagesPerSheet = saved.PagesPerSheet is 2 or 4 ? saved.PagesPerSheet : 1,
                 DisplayName = saved.DisplayName,
                 IsDuplex = printer.IsDuplex && saved.AllowTwoSided || saved.ManualTwoSided,
                 ManualDuplex = saved.ManualTwoSided,
@@ -186,11 +135,7 @@ public sealed class PrintlyController : BackgroundService
                 DefaultSides = saved.Sides ?? "one-sided",
                 DefaultQuality = saved.Quality is >= 3 and <= 5 ? saved.Quality : 4,
                 StatusMessage = printer.Status,
-                ReverseOrder = saved.ReverseOrder,
-            };
-            list.Add(main);
-            // A real queue that happens to have the same name wins.
-            list.AddRange(Extras(main, saved).Where(e => !localPrinters.Any(p => p.Name.Equals(e.Name, StringComparison.OrdinalIgnoreCase))));
+            });
         }
         if (settings.SaveFolder.Enabled && !localPrinters.Any(p => p.Name == SaveFolderQueue))
         {
@@ -218,6 +163,10 @@ public sealed class PrintlyController : BackgroundService
         sharedSignature = signature;
         await StartServerAsync();
     }
+
+    /// <summary>The sizes phones can pick: what the driver reports, then the owner's own.</summary>
+    private static IEnumerable<string> PapersOf(PlatformPrinter printer, PrinterSettings? saved) =>
+        (printer.Media.Count > 0 ? printer.Media : MediaCatalog.All.Select(m => m.Pwg)).Concat(saved?.CustomPapers ?? []).Distinct();
 
     private Task StartServerAsync()
     {
@@ -307,9 +256,6 @@ public sealed class PrintlyController : BackgroundService
             while (recentJobs.Count > 50) recentJobs.RemoveLast();
         }
         Log($"JOB {e.Job.Id} printer={e.Job.PrinterName} state={e.Job.State} {e.Summary}");
-        // Only colour prints keep the colour nozzles wet, so black and white pages don't reset a colour printer's clock.
-        if (e.Job.State == JobState.Completed && (e.Job.Options.ColorMode == "color" || shared.FirstOrDefault(p => p.Name == e.Job.Queue) is { IsColor: false }))
-            lastPrints[e.Job.Queue] = DateTimeOffset.Now;
         if (JobState.IsTerminal(e.Job.State)) history.Append(view, Title(e.Job.PrinterName));
     }
 
@@ -324,14 +270,14 @@ public sealed class PrintlyController : BackgroundService
             var printers = localPrinters.Select(p =>
             {
                 var s = settings.Printers.FirstOrDefault(x => x.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase)) ?? new PrinterSettings { Name = p.Name };
-                var choices = (p.Media.Count > 0 ? p.Media : MediaCatalog.All.Select(m => m.Pwg))
+                var choices = PapersOf(p, s)
                     .Select(m => new MediaChoice(m, MediaCatalog.Find(m)?.Label ?? m)).ToList();
                 string route = routes.FirstOrDefault(r => r.Value.Name == p.Name).Key is { } key ? "/" + PrinterRoutes.Prefix + key : "";
                 return new PrinterView(p.Name, p.Driver, p.Location, p.Status, p.IsColor, p.IsDuplex, p.IsVirtual, p.IsConnection, s.Shared,
                     s.Media ?? p.DefaultMedia, choices, s.Copies, s.ColorMode ?? (p.IsColor ? "color" : "monochrome"), (p.IsDuplex && s.AllowTwoSided || s.ManualTwoSided) ? s.Sides ?? "one-sided" : "one-sided", s.Quality, route, s.AllowTwoSided,
                     s.DisplayName, s.Location, InstanceName(p.Name, s.DisplayName), s.ManualTwoSided, s.BacksReversed, s.BacksRotated,
                     p.DriverFlipGuide, p.DriverAdvice,
-                    s.ExtraMonochrome, s.ExtraTwoPerSheet, s.ExtraFourPerSheet, s.ReverseOrder, s.InkCareDays);
+                    s.AlwaysMonochrome, s.PagesPerSheet, s.CustomPapers.Select(m => new MediaChoice(m, MediaCatalog.Find(m)?.Label ?? m)).ToList());
             }).ToList();
             JobView[] jobs; lock (recentJobs) jobs = recentJobs.ToArray();
             return new StateView(typeof(PrintlyController).Assembly.GetName().Version?.ToString(3) ?? "", settings.SharingEnabled, server is not null,
@@ -371,8 +317,7 @@ public sealed class PrintlyController : BackgroundService
     {
         if (name.Length > 60) return "Names can be at most 60 characters.";
         if (name.Any(char.IsControl) || name.Contains('.') ) return "Names can't contain dots or control characters.";
-        bool taken = shared.Any(p => p.QueueName is not null && p.Queue != queue && InstanceName(p.Name, p.DisplayName).Equals(name, StringComparison.OrdinalIgnoreCase))
-            || settings.Printers.Any(p => p.Name != queue && p.Shared && InstanceName(p.Name, p.DisplayName).Equals(name, StringComparison.OrdinalIgnoreCase))
+        bool taken = settings.Printers.Any(p => p.Name != queue && p.Shared && InstanceName(p.Name, p.DisplayName).Equals(name, StringComparison.OrdinalIgnoreCase))
             || queue != SaveFolderQueue && settings.SaveFolder.Enabled && InstanceName(SaveFolderQueue, settings.SaveFolder.DisplayName).Equals(name, StringComparison.OrdinalIgnoreCase);
         return taken ? "Another shared printer already uses that name." : null;
     }
@@ -455,9 +400,19 @@ public sealed class PrintlyController : BackgroundService
             var saved = settings.Printers.FirstOrDefault(p => p.Name.Equals(update.Name, StringComparison.OrdinalIgnoreCase));
             if (saved is null) { saved = new PrinterSettings { Name = printer.Name }; settings.Printers.Add(saved); }
             if (update.Shared is bool on) saved.Shared = on;
+            if (update.AlwaysMonochrome is bool mono) saved.AlwaysMonochrome = mono;
+            if (update.PagesPerSheet is int perSheet) { if (perSheet is not (1 or 2 or 4)) return "Choose 1, 2 or 4 pages per sheet."; saved.PagesPerSheet = perSheet; }
+            if (update.AddPaper is { } entry)
+            {
+                if (MediaCatalog.FromOwner(entry.Width, entry.Height, entry.Unit) is not { } size) return "Enter a width and height between 1 cm and 120 cm (0.4 to 47 inches).";
+                if (PapersOf(printer, saved).Contains(size.Pwg)) return size.Label + " is already in the list.";
+                if (saved.CustomPapers.Count >= 20) return "Remove a custom size first; 20 is the most a printer can have.";
+                saved.CustomPapers.Add(size.Pwg);
+            }
+            if (update.RemovePaper is { } gone && saved.CustomPapers.Remove(gone) && saved.Media == gone) saved.Media = printer.DefaultMedia;
             if (update.Media is { } media)
             {
-                if (printer.Media.Count > 0 && !printer.Media.Contains(media) || MediaCatalog.Find(media) is null) return "That paper size is not available on this printer.";
+                if (!PapersOf(printer, saved).Contains(media) || MediaCatalog.Find(media) is null) return "That paper size is not available on this printer.";
                 saved.Media = media;
             }
             if (update.Copies is int copies) { if (copies is < 1 or > 99) return "Copies must be between 1 and 99."; saved.Copies = copies; }
@@ -466,16 +421,6 @@ public sealed class PrintlyController : BackgroundService
             if (update.ManualTwoSided is bool manual) saved.ManualTwoSided = manual;
             if (update.BacksReversed is bool reversed) saved.BacksReversed = reversed;
             if (update.BacksRotated is bool rotated) saved.BacksRotated = rotated;
-            if (update.ExtraMonochrome is bool mono) saved.ExtraMonochrome = mono;
-            if (update.ExtraTwoPerSheet is bool two) saved.ExtraTwoPerSheet = two;
-            if (update.ExtraFourPerSheet is bool four) saved.ExtraFourPerSheet = four;
-            if (update.ReverseOrder is bool lastFirst) saved.ReverseOrder = lastFirst;
-            if (update.InkCareDays is int days)
-            {
-                if (!InkCare.Choices.Contains(days)) return "Choose one of the listed ink care periods.";
-                if (days > 0 && saved.InkCareDays == 0) saved.LastPrinted = DateTimeOffset.Now; // count from today, not from an old print
-                saved.InkCareDays = days;
-            }
             if (update.AllowTwoSided is bool twoSided) saved.AllowTwoSided = twoSided;
             if (!(printer.IsDuplex && saved.AllowTwoSided || saved.ManualTwoSided)) saved.Sides = "one-sided";
             if (update.DisplayName is { } display)
@@ -492,7 +437,7 @@ public sealed class PrintlyController : BackgroundService
             }
             if (update.Quality is int quality) { if (quality is < 3 or > 5) return "Quality must be draft, normal or high."; saved.Quality = quality; }
             store.Save(settings);
-            Log($"SETTINGS printer={printer.Name} name={saved.DisplayName} location={saved.Location} shared={saved.Shared} twoSided={saved.AllowTwoSided} manualTwoSided={saved.ManualTwoSided} backsReversed={saved.BacksReversed} backsRotated={saved.BacksRotated} media={saved.Media} copies={saved.Copies} color={saved.ColorMode} sides={saved.Sides} quality={saved.Quality} extras={saved.ExtraMonochrome}/{saved.ExtraTwoPerSheet}/{saved.ExtraFourPerSheet} lastFirst={saved.ReverseOrder} inkCareDays={saved.InkCareDays}");
+            Log($"SETTINGS printer={printer.Name} name={saved.DisplayName} location={saved.Location} shared={saved.Shared} twoSided={saved.AllowTwoSided} manualTwoSided={saved.ManualTwoSided} backsReversed={saved.BacksReversed} backsRotated={saved.BacksRotated} media={saved.Media} copies={saved.Copies} color={saved.ColorMode} sides={saved.Sides} quality={saved.Quality} alwaysMono={saved.AlwaysMonochrome} perSheet={saved.PagesPerSheet} customPapers={string.Join(',', saved.CustomPapers)}");
             await ApplyAsync();
             return null;
         }

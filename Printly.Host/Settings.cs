@@ -22,16 +22,12 @@ public sealed class PrinterSettings
     public string? DisplayName { get; set; }
     /// <summary>Location shown on phones; null means the operating system's location.</summary>
     public string? Location { get; set; }
-    /// <summary>Extra printers on the phone that go to this queue with one thing already chosen.</summary>
-    public bool ExtraMonochrome { get; set; }
-    public bool ExtraTwoPerSheet { get; set; }
-    public bool ExtraFourPerSheet { get; set; }
-    /// <summary>Print the last page first, for printers that stack pages face up.</summary>
-    public bool ReverseOrder { get; set; }
-    /// <summary>Print an ink care page after this many days without printing; 0 is off.</summary>
-    public int InkCareDays { get; set; }
-    /// <summary>When this printer last printed, or when ink care was turned on.</summary>
-    public DateTimeOffset? LastPrinted { get; set; }
+    /// <summary>Hide color from phones, so every job prints in black and white.</summary>
+    public bool AlwaysMonochrome { get; set; }
+    /// <summary>Pages on each side of the sheet: 1, 2 or 4.</summary>
+    public int PagesPerSheet { get; set; } = 1;
+    /// <summary>PWG names of paper sizes the owner added.</summary>
+    public List<string> CustomPapers { get; set; } = [];
 }
 
 /// <summary>The built-in "Save as PDF" printer that writes jobs to a folder.</summary>
@@ -96,7 +92,7 @@ public sealed record PrinterView(
     string? DisplayName, string? CustomLocation, string SharedAs,
     bool ManualTwoSided, bool BacksReversed, bool BacksRotated,
     bool DriverFlipGuide = false, string? DriverAdvice = null,
-    bool ExtraMonochrome = false, bool ExtraTwoPerSheet = false, bool ExtraFourPerSheet = false, bool ReverseOrder = false, int InkCareDays = 0);
+    bool AlwaysMonochrome = false, int PagesPerSheet = 1, IReadOnlyList<MediaChoice>? CustomPapers = null);
 
 public sealed record FlipView(string Code, int JobId, string Printer, string Name, string Url, DateTimeOffset Expires);
 
@@ -116,7 +112,10 @@ public sealed record SharingRequest(bool Enabled);
 public sealed record PrinterUpdate(string Name, bool? Shared, string? Media, int? Copies, string? ColorMode, string? Sides, int? Quality, bool? AllowTwoSided,
     string? DisplayName = null, string? Location = null,
     bool? ManualTwoSided = null, bool? BacksReversed = null, bool? BacksRotated = null,
-    bool? ExtraMonochrome = null, bool? ExtraTwoPerSheet = null, bool? ExtraFourPerSheet = null, bool? ReverseOrder = null, int? InkCareDays = null);
+    bool? AlwaysMonochrome = null, int? PagesPerSheet = null, PaperEntry? AddPaper = null, string? RemovePaper = null);
+
+/// <summary>A paper size typed on the settings page; Unit is "in" or "cm".</summary>
+public sealed record PaperEntry(double Width, double Height, string Unit);
 
 public sealed record SaveFolderUpdate(bool? Enabled, string? Folder, string? DisplayName);
 

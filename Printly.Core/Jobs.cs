@@ -17,8 +17,6 @@ public sealed class PrintJob
 
     public required int Id { get; init; }
     public required string PrinterName { get; init; }
-    /// <summary>The real queue behind the printer. Extra printers such as "(B&amp;W)" share one, so their jobs take turns.</summary>
-    public required string Queue { get; init; }
     public required string Name { get; init; }
     public required string UserName { get; init; }
     public required PrintOptions Options { get; init; }
@@ -126,9 +124,9 @@ public sealed class JobManager : IAsyncDisposable
         this.sink = sink; this.clock = clock; nextId = Math.Max(0, firstJobId - 1);
     }
 
-    public PrintJob Create(string printer, string name, string user, PrintOptions options, bool awaitingDocument, string? queue = null)
+    public PrintJob Create(string printer, string name, string user, PrintOptions options, bool awaitingDocument)
     {
-        var job = new PrintJob { Id = Interlocked.Increment(ref nextId), PrinterName = printer, Queue = queue ?? printer, Name = name, UserName = user, Options = options, CreatedAt = clock() };
+        var job = new PrintJob { Id = Interlocked.Increment(ref nextId), PrinterName = printer, Name = name, UserName = user, Options = options, CreatedAt = clock() };
         jobs[job.Id] = job;
         if (awaitingDocument)
         {
@@ -148,7 +146,7 @@ public sealed class JobManager : IAsyncDisposable
 
     public void Enqueue(PrintJob job)
     {
-        var channel = queues.GetOrAdd(job.Queue, name =>
+        var channel = queues.GetOrAdd(job.PrinterName, name =>
         {
             var created = Channel.CreateUnbounded<PrintJob>(new UnboundedChannelOptions { SingleReader = true });
             lock (workerGate) workers.Add(Task.Run(() => WorkAsync(created.Reader)));
@@ -156,15 +154,6 @@ public sealed class JobManager : IAsyncDisposable
         });
         if (!channel.Writer.TryWrite(job)) job.Finish(JobState.Aborted, "aborted-by-system", "Printly is shutting down.", clock());
         else Changed?.Invoke(new(job, "Queued"));
-    }
-
-    /// <summary>Queues a document that Printly made itself, such as the ink care page.</summary>
-    public PrintJob Submit(SharedPrinter printer, string name, string format, byte[] document, PrintOptions options)
-    {
-        var job = Create(printer.Name, name, "Printly", options, awaitingDocument: false, printer.Queue);
-        job.SetDocument(format, document);
-        Enqueue(job);
-        return job;
     }
 
     public bool Cancel(PrintJob job)
@@ -220,7 +209,7 @@ public sealed class JobManager : IAsyncDisposable
 
     private async Task<string> PrintOnceAsync(PrintJob job, byte[] document, PrintOptions options, CancellationToken token)
     {
-        await sink.PrintAsync(new PrintJobRequest(job.Id, job.Queue, job.Name, job.UserName, job.Format, document, options), token);
+        await sink.PrintAsync(new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, options), token);
         return "Sent to the printer";
     }
 
@@ -233,7 +222,7 @@ public sealed class JobManager : IAsyncDisposable
     {
         if (DesktopPrint is not { } desktop) return null;
         void Status(string message) { job.Progress(message); Changed?.Invoke(new(job, message)); }
-        var request = new PrintJobRequest(job.Id, job.Queue, job.Name, job.UserName, job.Format, document, job.Options)
+        var request = new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, job.Options)
         {
             Report = new() { WaitUntilPrinted = true, Status = Status },
         };
@@ -248,7 +237,7 @@ public sealed class JobManager : IAsyncDisposable
     private async Task<string> PrintByHandAsync(PrintJob job, byte[] document, CancellationToken token)
     {
         void Status(string message) { job.Progress(message); Changed?.Invoke(new(job, message)); }
-        var fronts = new PrintJobRequest(job.Id, job.Queue, job.Name, job.UserName, job.Format, document, job.Options with { Pass = DuplexPass.Fronts })
+        var fronts = new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, job.Options with { Pass = DuplexPass.Fronts })
         {
             Report = new() { WaitUntilPrinted = true, Status = Status },
         };

@@ -132,8 +132,8 @@ internal static class WindowsPrinters
 /// <summary>DEVMODEW field offsets (wingdi.h) and flags used to apply a job ticket.</summary>
 internal static class DevMode
 {
-    public const int Fields = 72, Orientation = 76, PaperSize = 78, Copies = 86, PrintQuality = 90, Color = 92, Duplex = 94, Collate = 100;
-    public const uint DM_ORIENTATION = 0x1, DM_PAPERSIZE = 0x2, DM_COPIES = 0x100, DM_PRINTQUALITY = 0x400, DM_COLOR = 0x800, DM_DUPLEX = 0x1000, DM_COLLATE = 0x8000;
+    public const int Fields = 72, Orientation = 76, PaperSize = 78, PaperLength = 80, PaperWidth = 82, Copies = 86, PrintQuality = 90, Color = 92, Duplex = 94, Collate = 100;
+    public const uint DM_ORIENTATION = 0x1, DM_PAPERSIZE = 0x2, DM_PAPERLENGTH = 0x4, DM_PAPERWIDTH = 0x8, DM_COPIES = 0x100, DM_PRINTQUALITY = 0x400, DM_COLOR = 0x800, DM_DUPLEX = 0x1000, DM_COLLATE = 0x8000;
 
     /// <summary>Returns a driver-validated DEVMODE for the job, or 0 when the driver gives none. Caller frees with Marshal.FreeHGlobal.</summary>
     public static nint ForJob(string printer, PrintOptions options, IReadOnlyDictionary<string, short> paperIds, bool landscape, bool driverCopies)
@@ -149,6 +149,14 @@ internal static class DevMode
             uint fields = 0;
             Write(devMode, Orientation, (short)(landscape ? 2 : 1)); fields |= DM_ORIENTATION;
             if (paperIds.TryGetValue(options.Media, out short paper)) { Write(devMode, PaperSize, paper); fields |= DM_PAPERSIZE; }
+            else if (paperIds.Count > 0 && MediaCatalog.Find(options.Media) is { } own)
+            {
+                // A size the owner added: DMPAPER_USER with explicit dimensions in tenths of a millimetre.
+                Write(devMode, PaperSize, 256);
+                Write(devMode, PaperWidth, (short)Math.Round(own.WidthHundredthsMm / 10.0));
+                Write(devMode, PaperLength, (short)Math.Round(own.HeightHundredthsMm / 10.0));
+                fields |= DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH;
+            }
             Write(devMode, Copies, (short)(driverCopies ? Math.Clamp(options.Copies, 1, 99) : 1)); fields |= DM_COPIES;
             Write(devMode, Collate, 1); fields |= DM_COLLATE;
             Write(devMode, Color, (short)(options.ColorMode == "color" ? 2 : 1)); fields |= DM_COLOR;

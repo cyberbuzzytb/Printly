@@ -150,7 +150,7 @@ public sealed class IppPrinterService
                     if (status != IppStatus.Ok) return status;
                     var options = ParseOptions(request, printer, response, out bool substituted);
                     if (IsPclm(request)) options = options with { PageRanges = null };
-                    var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: false, printer.Queue);
+                    var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: false);
                     job.SetDocument(format, document.ToArray());
                     Jobs.Enqueue(job);
                     WriteJob(response.Group(IppTag.JobGroup), job, printer, host, ["job-id", "job-uri", "job-state", "job-state-reasons", "job-state-message"]);
@@ -159,7 +159,7 @@ public sealed class IppPrinterService
             case IppOperation.CreateJob:
                 {
                     var options = ParseOptions(request, printer, response, out bool substituted);
-                    var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: true, printer.Queue);
+                    var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: true);
                     WriteJob(response.Group(IppTag.JobGroup), job, printer, host, ["job-id", "job-uri", "job-state", "job-state-reasons", "job-state-message"]);
                     return substituted ? IppStatus.OkIgnoredOrSubstituted : IppStatus.Ok;
                 }
@@ -333,7 +333,7 @@ public sealed class IppPrinterService
         substituted = changed;
         return new PrintOptions(copies, sides, color, media, orientation, quality, scaling, ranges,
             ManualDuplex: printer.ManualDuplex, BacksReversed: printer.BacksReversed, BacksRotated: printer.BacksRotated, DriverFlipGuide: printer.DriverFlipGuide,
-            PagesPerSheet: printer.PagesPerSheet, ReverseOrder: printer.ReverseOrder);
+            PagesPerSheet: printer.PagesPerSheet);
     }
 
     private static void UnsupportedValue(IppMessage response, string name, IppValue value) => response.Group(IppTag.UnsupportedGroup).Add(name, value);

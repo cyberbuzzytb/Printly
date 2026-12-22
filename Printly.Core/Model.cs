@@ -56,6 +56,22 @@ public static class MediaCatalog
         return new MediaSize(pwg, $"{sides[0]} × {sides[1]} {size[^2..]}", pwg, (int)Math.Round(w * unit), (int)Math.Round(h * unit));
     }
 
+    public const int MinCustom = 1000, MaxCustom = 120_000; // 1 cm to 120 cm
+
+    /// <summary>A paper size typed by the owner. Unit is "in" or "cm"; returns null when it is not a sensible size.</summary>
+    public static MediaSize? FromOwner(double width, double height, string unit)
+    {
+        double factor = unit switch { "in" => 2540, "cm" => 1000, _ => 0 };
+        if (factor == 0 || !double.IsFinite(width) || !double.IsFinite(height)) return null;
+        double w = width * factor, h = height * factor;
+        if (w is < MinCustom or > MaxCustom || h is < MinCustom or > MaxCustom) return null;
+        int wide = (int)Math.Round(w), high = (int)Math.Round(h);
+        if (All.FirstOrDefault(m => Math.Abs(m.WidthHundredthsMm - wide) <= 50 && Math.Abs(m.HeightHundredthsMm - high) <= 50) is { } known) return known;
+        if (unit == "cm") return Custom(wide, high);
+        string size = string.Create(CultureInfo.InvariantCulture, $"{width:0.###}x{height:0.###}in");
+        return Parse($"oe_{size}_{size}");
+    }
+
     /// <summary>A self-describing name for a driver's own paper size.</summary>
     public static MediaSize Custom(int widthHundredthsMm, int heightHundredthsMm)
     {
@@ -93,13 +109,8 @@ public sealed record SharedPrinter
 {
     /// <summary>The operating system's queue name. Used for routing and job submission; never changes for a queue.</summary>
     public required string Name { get; init; }
-    /// <summary>The queue jobs really go to, when this is an extra printer such as "(B&amp;W)". Null means <see cref="Name"/>.</summary>
-    public string? QueueName { get; init; }
-    public string Queue => QueueName ?? Name;
     /// <summary>Pages printed on each side of a sheet: 1, 2 or 4.</summary>
     public int PagesPerSheet { get; init; } = 1;
-    /// <summary>Print the last page first, for printers that stack pages face up.</summary>
-    public bool ReverseOrder { get; init; }
     /// <summary>What phones see. Defaults to the queue name; the owner can rename it on the settings page.</summary>
     public string? DisplayName { get; init; }
     public string Title => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
@@ -159,8 +170,7 @@ public sealed record PrintOptions(
     bool BacksReversed = true,
     bool BacksRotated = false,
     bool DriverFlipGuide = false,
-    int PagesPerSheet = 1,
-    bool ReverseOrder = false)
+    int PagesPerSheet = 1)
 {
     /// <summary>
     /// The binding edge to ask the printer for. Two pages per sheet turns the sheet sideways, so the edge swaps to keep
@@ -172,12 +182,9 @@ public sealed record PrintOptions(
         "two-sided-short-edge" => "two-sided-long-edge",
         _ => Sides,
     };
-
-    /// <summary>Two-sided jobs that someone flips by hand keep their normal order, which the flip instructions rely on.</summary>
-    public bool PrintsLastPageFirst() => ReverseOrder && Pass == DuplexPass.All && !(Sides != "one-sided" && (DriverFlipGuide || ManualDuplex));
 }
 
-/// <summary>Arranges pages on sheets for several pages per sheet and for last page first.</summary>
+/// <summary>Arranges pages on sheets when several pages share a sheet.</summary>
 public static class SheetPlan
 {
     /// <summary>Groups the chosen pages into sheet sides.</summary>
@@ -192,15 +199,6 @@ public static class SheetPlan
         4 => (2, 2),
         _ => (1, 1),
     };
-
-    /// <summary>Reverses 1-based side numbers for one copy. Two-sided sheets keep their front and back together; null is a blank back.</summary>
-    public static IReadOnlyList<int?> LastFirst(int sideCount, bool twoSided)
-    {
-        var sides = Enumerable.Range(1, sideCount).Select(n => (int?)n).ToList();
-        if (!twoSided) { sides.Reverse(); return sides; }
-        if (sides.Count % 2 == 1) sides.Add(null);
-        return sides.Chunk(2).Reverse().SelectMany(sheet => sheet).ToList();
-    }
 }
 
 /// <summary>Which sides a print pass covers when two-sided printing is done by hand.</summary>

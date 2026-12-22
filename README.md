@@ -26,14 +26,13 @@ The small Printly icon in the notification area gives quick controls: **Open set
 - turn sharing and individual printers on or off;
 - set per-printer defaults for paper size, color, one/two-sided, quality and copies (choices made on the phone always win);
 - rename a printer and set its location as phones see them (for example "Kitchen printer"); renaming never breaks phones that already added it;
-- add **extra printers** to the phone's list that print to the same place with one thing already chosen: always black and white, 2 pages per sheet, or 4 pages per sheet;
-- print the **last page first**, for printers that stack pages in the wrong order;
-- turn on an **ink care page**: if an inkjet has printed nothing for 7, 14 or 30 days, Printly prints one page with thin strips of ink so the nozzles don't dry out. It is off by default and only prints between 9 AM and 8 PM;
+- print **2 or 4 pages on each side** of the sheet, or **always in black and white** to save color ink; both apply to every job on that printer;
+- add **custom paper sizes** in inches or centimeters, which phones can then pick. Some printer drivers refuse sizes they don't know;
 - turn on **Save as PDF**, a printer that saves what you print from your phone into a folder on this PC (default `C:\Users\Public\Documents\Printly`; pick a OneDrive, Dropbox or Google Drive folder to sync it). It is off until you turn it on. Anyone with an account on the PC can open files in the default Public folder, so choose a private folder if that matters;
 - turn on **two-sided by hand** (alpha: experimental, may not work with every printer yet) for printers that can't print both sides themselves: phones then offer two-sided printing. If the PC has the printer maker's driver with its own two-sided guide (HP's drivers show a flip picture and a Continue button, and some printers ask you to press their button), Printly prints two-sided jobs from your desktop so that guide appears on the PC, exactly like printing from a Windows app. Otherwise, or when nobody is signed in, Printly prints the fronts and waits until they are really out of the printer (it shows when the printer is offline or out of paper). Then it asks you to turn the stack over and press **Continue**: a flip page with a picture opens on the PC, and you can also continue from the tray menu, the settings page, or your phone. On an iPhone, open the address shown in the settings page (like `http://yourpc.local:631/flip`) once and add it to your Home Screen; the Continue button appears there when the fronts are done. There is no time limit: the job waits until you press Continue or Cancel. Two options fix the page order and direction for your printer;
 - see recent jobs, download the print history as CSV, copy a diagnostics report for bug reports, and read the protocol log.
 
-Paper sizes, color and duplex options reflect what the Windows driver reports: common paper, photo, envelope and postcard sizes, plus the driver's own sizes for label printers. Settings live in `%ProgramData%\Printly\settings.json`; Windows printer defaults are not modified.
+Paper sizes, color and duplex options reflect what the Windows driver reports, plus any sizes you add. Settings live in `%ProgramData%\Printly\settings.json`; Windows printer defaults are not modified.
 
 ## How printing works
 

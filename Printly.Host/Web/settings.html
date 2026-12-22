@@ -135,6 +135,36 @@
     await load();
   }
 
+  // Typed but not yet added sizes survive the page redrawing itself.
+  const paperDrafts = {};
+  function renderPapers(p) {
+    const d = paperDrafts[p.name] = paperDrafts[p.name] || { width: "", height: "", unit: "in" };
+    const box = (key, label) => {
+      const i = el("input", { type: "number", min: 0, step: "any", value: d[key], placeholder: label, ariaLabel: "Custom paper " + label.toLowerCase(), style: "width:96px" });
+      i.addEventListener("input", () => { d[key] = i.value; });
+      return i;
+    };
+    const unit = select([["in", "inches"], ["cm", "centimeters"]], d.unit, v => { d.unit = v; });
+    unit.ariaLabel = "Unit";
+    const add = el("button", { textContent: "Add size" });
+    add.addEventListener("click", async () => {
+      try {
+        await api("/api/printer", { name: p.name, addPaper: { width: Number(d.width), height: Number(d.height), unit: d.unit } });
+        d.width = d.height = ""; toast("Size added");
+      } catch (e) { toast(e.message); }
+      await load();
+    });
+    const out = el("div", { style: "margin-top:14px" },
+      el("div", { className: "sub", textContent: "Custom paper sizes. Phones can pick these too. Some printer drivers refuse sizes they don't know." }),
+      el("div", { className: "row", style: "margin-top:6px" }, box("width", "Width"), "×", box("height", "Height"), unit, add));
+    for (const m of p.customPapers || []) {
+      const remove = el("button", { textContent: "Remove", ariaLabel: "Remove " + m.label });
+      remove.addEventListener("click", () => update(p.name, { removePaper: m.pwg }));
+      out.append(el("div", { className: "row", style: "margin-top:6px" }, el("span", { textContent: m.label }), remove));
+    }
+    return out;
+  }
+
   function renderPrinter(p) {
     const toggle = el("input", { type: "checkbox", checked: p.shared, ariaLabel: "Share " + p.name });
     toggle.addEventListener("change", () => update(p.name, { shared: toggle.checked }));
@@ -151,7 +181,7 @@
         el("label", { className: "switch" }, toggle, el("span"))));
     if (p.driverAdvice) card.append(el("div", { className: "banner warn", style: "margin-top:10px", textContent: p.driverAdvice }));
     if (p.shared) {
-      const colors = p.isColor ? [["color", "Color"], ["monochrome", "Black & white"]] : [["monochrome", "Black & white"]];
+      const colors = p.isColor && !p.alwaysMonochrome ? [["color", "Color"], ["monochrome", "Black & white"]] : [["monochrome", "Black & white"]];
       const twoSided = p.isDuplex && p.allowTwoSided || p.manualTwoSided;
       const sides = twoSided ? [["one-sided", "One-sided"], ["two-sided-long-edge", "Two-sided, long edge"], ["two-sided-short-edge", "Two-sided, short edge"]] : [["one-sided", "One-sided"]];
       const copies = el("input", { type: "number", min: 1, max: 99, value: p.copies });
@@ -161,25 +191,18 @@
         field("Location", text(p.customLocation, p.location || "For example: Study, 1st floor", v => update(p.name, { location: v }), 100))));
       card.append(el("div", { className: "grid" },
         field("Paper size", select(p.mediaChoices.map(m => [m.pwg, m.label]), p.media, v => update(p.name, { media: v }))),
-        field("Color", select(colors, p.colorMode, v => update(p.name, { colorMode: v }))),
+        field("Color", select(colors, p.alwaysMonochrome ? "monochrome" : p.colorMode, v => update(p.name, { colorMode: v }))),
         field("Sides", select(sides, p.sides, v => update(p.name, { sides: v }))),
         field("Quality", select([[3, "Draft"], [4, "Normal"], [5, "High"]], p.quality, v => update(p.name, { quality: Number(v) }))),
-        field("Copies", copies)));
+        field("Copies", copies),
+        field("Pages per sheet", select([[1, "1 page"], [2, "2 pages"], [4, "4 pages"]], p.pagesPerSheet, v => update(p.name, { pagesPerSheet: Number(v) })))));
       const check = (checked, label, change) => {
         const c = el("input", { type: "checkbox", checked });
         c.addEventListener("change", () => update(p.name, change(c.checked)));
         return el("label", { className: "row sub", style: "margin-top:10px; gap:8px" }, c, label);
       };
-      card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "These are defaults. Choices made on the phone win." }));
-      card.append(el("div", { className: "sub", style: "margin-top:14px", textContent: "Extra printers on your phone. Each one prints here with one thing already chosen:" }));
-      card.append(el("div", { style: "margin-left:24px" },
-        p.isColor ? check(p.extraMonochrome, "Always black and white (B&W), to save color ink", v => ({ extraMonochrome: v })) : "",
-        check(p.extraTwoPerSheet, "2 pages on each side of the sheet", v => ({ extraTwoPerSheet: v })),
-        check(p.extraFourPerSheet, "4 pages on each side of the sheet", v => ({ extraFourPerSheet: v }))));
-      card.append(check(p.reverseOrder, "Print the last page first (if your pages come out in the wrong order). Not used for two-sided printing by hand.", v => ({ reverseOrder: v })));
-      card.append(el("div", { className: "grid" },
-        field("Ink care page (stops ink drying out)", select([[0, "Off"], [7, "After 7 days without printing"], [14, "After 14 days without printing"], [30, "After 30 days without printing"]], p.inkCareDays, v => update(p.name, { inkCareDays: Number(v) })))));
-      if (p.inkCareDays) card.append(el("div", { className: "sub", style: "margin-top:6px", textContent: "Prints one page with thin strips of ink between 9 AM and 8 PM, while this PC is on and sharing. " + (p.isColor ? "Printing in color" : "Printing anything") + " restarts the count." }));
+      if (p.isColor) card.append(check(p.alwaysMonochrome, "Always print in black and white. Phones won't offer color for this printer.", v => ({ alwaysMonochrome: v })));
+      card.append(renderPapers(p));
       if (p.driverFlipGuide) {
         card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "Two-sided (alpha, experimental): this printer's driver guides you through flipping the pages itself. Printly prints two-sided jobs from your desktop, so the driver's window with its flip picture appears on this PC's screen (or the printer asks you to press its button), just like printing from a Windows app. Someone has to be signed in to this PC." }));
       }
@@ -198,6 +221,7 @@
         card.append(el("label", { className: "row sub", style: "margin-top:12px; gap:8px" }, allow,
           p.driverFlipGuide ? "Offer two-sided printing to phones, using the printer driver's own two-sided printing" : "Use this printer's own two-sided printing (turn off if it only pretends and asks you to flip pages)"));
       }
+      card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "Paper size, color, sides, quality and copies are defaults: choices made on the phone win. Pages per sheet and always black and white apply to every job." }));
     }
     return card;
   }

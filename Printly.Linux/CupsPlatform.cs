@@ -132,9 +132,10 @@ internal sealed class CupsPlatform : IPrinterPlatform
                 .Add("print-quality", Int(job.Options.Quality, IppTag.Enum))
                 .Add("print-scaling", Str(IppTag.Keyword, job.Options.Scaling is "auto-fit" ? "auto" : job.Options.Scaling));
             if (printer.Media.Contains(job.Options.Media)) attrs.Add("media", Str(IppTag.Keyword, job.Options.Media));
+            else if (printer.Media.Count > 0 && MediaCatalog.Find(job.Options.Media) is { } own) // a size the owner added
+                attrs.Add("media", Str(IppTag.Name, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Custom.{own.WidthHundredthsMm / 100.0:0.##}x{own.HeightHundredthsMm / 100.0:0.##}mm")));
             if (job.Options.Orientation is int orientation) attrs.Add("orientation-requested", Int(orientation, IppTag.Enum));
             if (job.Options.PagesPerSheet > 1) attrs.Add("number-up", Int(job.Options.PagesPerSheet));
-            if (job.Options.PrintsLastPageFirst()) attrs.Add("outputorder", Str(IppTag.Name, "reverse"));
             // Two-sided by hand: CUPS's own filters pick odd or even pages and the order (cups-filters page-set/outputorder).
             if (job.Options.Pass == DuplexPass.Fronts) attrs.Add("page-set", Str(IppTag.Name, "odd"));
             if (job.Options.Pass == DuplexPass.Backs)

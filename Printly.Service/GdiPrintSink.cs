@@ -73,10 +73,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 // From here on the plan counts sheet sides; each side holds one or more pages.
                 var sides = SheetPlan.Sides(selected, perSheet);
                 var sideNumbers = Enumerable.Range(1, sides.Count).ToList();
-                int planCopies = driverCopies ? 1 : copies;
-                var plan = job.Options.PrintsLastPageFirst()
-                    ? Enumerable.Repeat(SheetPlan.LastFirst(sides.Count, job.Options.Sides != "one-sided"), planCopies).SelectMany(p => p).ToList()
-                    : ManualDuplexPlan.Pages(sideNumbers, planCopies, job.Options.Pass, job.Options.BacksReversed);
+                var plan = ManualDuplexPlan.Pages(sideNumbers, driverCopies ? 1 : copies, job.Options.Pass, job.Options.BacksReversed);
                 if (job.Options.Pass == DuplexPass.Fronts) job.Report.BackSides = ManualDuplexPlan.BackSides(sideNumbers, copies);
                 var cells = area.Cells(SheetPlan.Grid(perSheet, area.PaperWidth > area.PaperHeight));
                 // Backs are turned 180° when the owner asked for it, or for short-edge binding (the flip is always the same by hand).
@@ -100,7 +97,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 if (Gdi.EndDoc(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not finish the print job.");
                 started = false;
                 if (job.Report.WaitUntilPrinted) job.Report.Printed = SpoolerWatch.WaitUntilPrinted(printer.Name, (uint)spoolerJob, job.Report.Status, log, token);
-                log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} pages-selected={PageRange.Describe(ranges)} pass={job.Options.Pass} perSheet={perSheet} lastFirst={job.Options.PrintsLastPageFirst()} rotated={rotate} confirmed={job.Report.Printed}");
+                log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} pages-selected={PageRange.Describe(ranges)} pass={job.Options.Pass} perSheet={perSheet} rotated={rotate} confirmed={job.Report.Printed}");
             }
             finally
             {
@@ -271,7 +268,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
 
         public unsafe void DrawPage(int index, nint hdc, PrintableArea area, string scaling)
         {
-            var page = RasterDecoder.DecodeAt(bytes, offsets[index], Limits, token); // any order: copies, backs, last page first
+            var page = RasterDecoder.DecodeAt(bytes, offsets[index], Limits, token); // any order: copies, reversed backs
             bool gray = page.Format == RasterFormat.Gray8;
             int bytesPerPixel = gray ? 1 : 3;
             int stride = (page.Width * bytesPerPixel + 3) & ~3;

@@ -1,56 +1,21 @@
-using System.Text;
 using Printly.Core.Ipp;
 using Printly.Core.Raster;
-using Printly.Host;
 using static Printly.Core.Tests.Ipp;
 
 namespace Printly.Core.Tests;
 
-/// <summary>Extra printers, more paper sizes, last page first and the ink care page.</summary>
+/// <summary>Pages per sheet and more paper sizes, including the owner's own.</summary>
 public class EverydayPrintingTests
 {
     private const string Uri = "ipp://testhost.local:631/ipp/print/hp-ink-tank-310-series";
-    private static readonly SharedPrinter Mono = Color with { Name = Color.Name + " (B&W)", QueueName = Color.Name, IsColor = false, DefaultColorMode = "monochrome" };
 
     [Fact]
-    public async Task BlackAndWhitePrinterIgnoresColourFromThePhoneAndUsesTheRealQueue()
+    public async Task PagesPerSheetReachesTheSink()
     {
-        var (service, sink) = Service(Color, Mono);
-        string path = "/" + PrinterRoutes.ResourcePath(service.Routes, Mono);
-        var attributes = Send(service, Request(IppOperation.GetPrinterAttributes, "ipp://testhost.local:631" + path), path: path);
-        Assert.False(attributes.Find("color-supported")!.First!.AsBool());
-        Assert.DoesNotContain("color", attributes.Find("print-color-mode-supported")!.Strings);
-
-        Send(service, Request(IppOperation.PrintJob, "ipp://testhost.local:631" + path, jobAttributes: g => g.Add("print-color-mode", IppValue.Str(IppTag.Keyword, "color"))), Pdf, path);
-        var job = await Eventually(() => sink.Jobs.FirstOrDefault(), j => j is not null);
-        Assert.Equal("monochrome", job!.Options.ColorMode);
-        Assert.Equal(Color.Name, job.PrinterName);
-        Assert.Single(service.Jobs.ForPrinter(Mono.Name));
-    }
-
-    [Fact]
-    public async Task ExtraPrintersTakeTurnsWithTheirRealQueue()
-    {
-        var (service, sink) = Service(Color, Mono);
-        sink.Gate = new TaskCompletionSource();
-        var options = new PrintOptions();
-        var first = service.Jobs.Submit(Color, "one", "application/pdf", Pdf, options);
-        await Eventually(() => first.State, s => s == JobState.Processing);
-        var second = service.Jobs.Submit(Mono, "two", "application/pdf", Pdf, options);
-        await Task.Delay(100);
-        Assert.Equal(JobState.Pending, second.State);
-        sink.Gate.SetResult();
-        Assert.Equal(JobState.Completed, await Eventually(() => second.State, JobState.IsTerminal));
-    }
-
-    [Fact]
-    public async Task PagesPerSheetAndOrderReachTheSink()
-    {
-        var (service, sink) = Service(Color with { PagesPerSheet = 2, ReverseOrder = true });
+        var (service, sink) = Service(Color with { PagesPerSheet = 2 });
         Send(service, Request(IppOperation.PrintJob, Uri), Pdf);
         var job = await Eventually(() => sink.Jobs.FirstOrDefault(), j => j is not null);
         Assert.Equal(2, job!.Options.PagesPerSheet);
-        Assert.True(job.Options.PrintsLastPageFirst());
     }
 
     [Fact]
@@ -64,15 +29,6 @@ public class EverydayPrintingTests
         Assert.Equal((2, 2), SheetPlan.Grid(4, false));
         Assert.Equal("two-sided-short-edge", new PrintOptions(Sides: "two-sided-long-edge", PagesPerSheet: 2).SheetSides());
         Assert.Equal("two-sided-long-edge", new PrintOptions(Sides: "two-sided-long-edge", PagesPerSheet: 4).SheetSides());
-    }
-
-    [Fact]
-    public void LastPageFirstKeepsTwoSidedSheetsTogether()
-    {
-        Assert.Equal([3, 2, 1], SheetPlan.LastFirst(3, false));
-        Assert.Equal([5, null, 3, 4, 1, 2], SheetPlan.LastFirst(5, true));
-        var byHand = new PrintOptions(Sides: "two-sided-long-edge", ManualDuplex: true, ReverseOrder: true);
-        Assert.False(byHand.PrintsLastPageFirst());
     }
 
     [Theory]
@@ -121,25 +77,22 @@ public class EverydayPrintingTests
         Assert.Equal(pages[0].Pixels, RasterDecoder.DecodeAt(document, pages[0].Offset, new RasterLimits(), default).Pixels);
     }
 
-    [Fact]
-    public void InkCareIsDueOnlyAfterIdleDaysInTheDaytime()
+    [Theory]
+    [InlineData(5, 7.5, "in", "oe_5x7.5in_5x7.5in", 12700, 19050)]
+    [InlineData(10, 20, "cm", "om_100x200mm_100x200mm", 10000, 20000)]
+    [InlineData(21, 29.7, "cm", "iso_a4_210x297mm", 21000, 29700)]
+    public void OwnerSizesInInchesOrCentimeters(double w, double h, string unit, string pwg, int width, int height)
     {
-        var noon = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.FromHours(5.5));
-        Assert.True(InkCare.IsDue(7, noon.AddDays(-7), noon));
-        Assert.False(InkCare.IsDue(7, noon.AddDays(-6), noon));
-        Assert.False(InkCare.IsDue(7, noon.AddDays(-9), noon.AddHours(12)));
-        Assert.False(InkCare.IsDue(0, noon.AddDays(-99), noon));
-        Assert.False(InkCare.IsDue(7, null, noon));
+        var size = MediaCatalog.FromOwner(w, h, unit)!;
+        Assert.Equal((pwg, width, height), (size.Pwg, size.WidthHundredthsMm, size.HeightHundredthsMm));
+        Assert.Equal(size, MediaCatalog.Find(size.Pwg)); // survives being saved by name
     }
 
-    [Fact]
-    public void InkCarePageIsAPdfWithCorrectOffsets()
-    {
-        string pdf = Encoding.ASCII.GetString(InkCare.Page(MediaCatalog.Find("iso_a4_210x297mm")!, true, DateTimeOffset.Now));
-        Assert.StartsWith("%PDF-1.4", pdf);
-        int xref = int.Parse(pdf[(pdf.IndexOf("startxref\n") + 10)..pdf.IndexOf("\n%%EOF")]);
-        Assert.StartsWith("xref", pdf[xref..]);
-        var entries = pdf[xref..].Split('\n').Skip(3).Take(5).Select(l => int.Parse(l[..10])).ToList();
-        for (int i = 0; i < 5; i++) Assert.StartsWith($"{i + 1} 0 obj", pdf[entries[i]..]);
-    }
+    [Theory]
+    [InlineData(0, 5, "in")]
+    [InlineData(5, -1, "cm")]
+    [InlineData(500, 5, "cm")]
+    [InlineData(double.NaN, 5, "cm")]
+    [InlineData(5, 5, "miles")]
+    public void RejectsSillyOwnerSizes(double w, double h, string unit) => Assert.Null(MediaCatalog.FromOwner(w, h, unit));
 }
