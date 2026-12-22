@@ -59,6 +59,8 @@
   <div id="banners"></div>
   <div class="row" style="margin:0 4px 10px"><span class="sub" id="hostLine"></span><span class="spacer"></span><button id="refresh">Refresh printers</button></div>
   <div id="printers"></div>
+  <h2>Set up a phone</h2>
+  <div id="setup"></div>
   <h2>Scan to your phone</h2>
   <div id="scanning"></div>
   <h2>Save to this PC</h2>
@@ -105,6 +107,22 @@
     const t = el("input", { type: "text", value: value || "", placeholder: placeholder || "", maxLength: maxLength || 100 });
     t.addEventListener("change", () => onChange(t.value));
     return t;
+  }
+
+  function renderSetup(s) {
+    const [byName] = s.setupAddresses || [];
+    const card = el("div", { className: "card row", style: "gap:20px" });
+    if (!byName || !s.setupQr) { card.append(el("div", { className: "sub", textContent: "Turn sharing on to set up a phone." })); return card; }
+    const ns = "http://www.w3.org/2000/svg", size = s.setupQr.size, svg = document.createElementNS(ns, "svg"), back = document.createElementNS(ns, "rect"), path = document.createElementNS(ns, "path");
+    // Four empty units around the code, always dark on white: cameras need both.
+    for (const [k, v] of [["viewBox", `-4 -4 ${size + 8} ${size + 8}`], ["width", 150], ["height", 150], ["role", "img"], ["aria-label", "QR code that opens the phone setup guide"], ["shape-rendering", "crispEdges"]]) svg.setAttribute(k, v);
+    for (const [k, v] of [["x", -4], ["y", -4], ["width", size + 8], ["height", size + 8], ["fill", "#fff"]]) back.setAttribute(k, v);
+    path.setAttribute("d", s.setupQr.path); path.setAttribute("fill", "#000");
+    svg.append(back, path);
+    card.append(svg, el("div", { style: "flex:1; min-width:220px" }, el("div", { className: "name", textContent: "Scan this with the phone's camera" }),
+      el("div", { className: "sub", textContent: "It opens a guide to the first print. iPhones need no app. If an Android phone doesn't find the printer, the guide helps install and turn on the free Mopria app. The phone must be on the same Wi-Fi as this PC." }),
+      el("div", { className: "sub", style: "margin-top:8px", textContent: "Or open " + byName })));
+    return card;
   }
 
   function renderScanning(s) {
@@ -264,6 +282,7 @@
     }
     const list = $("printers"); list.replaceChildren(...s.printers.map(renderPrinter));
     if (!s.printers.length) list.append(el("div", { className: "card sub", textContent: "Windows has no printers installed for all users. Add a printer in Windows Settings, then select Refresh printers." }));
+    $("setup").replaceChildren(renderSetup(s));
     $("scanning").replaceChildren(renderScanning(s));
     $("saveFolder").replaceChildren(renderSaveFolder(s.saveFolder));
     const jobs = $("jobs"); jobs.replaceChildren();

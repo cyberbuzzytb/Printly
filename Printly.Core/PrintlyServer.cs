@@ -55,8 +55,10 @@ public sealed class PrintlyServer : IAsyncDisposable
     }
 
     /// <summary>"Queue @ HOST" by default, so two PCs sharing the same model stay distinct; a custom name is used as typed.</summary>
-    public string InstanceName(SharedPrinter printer) =>
-        string.IsNullOrWhiteSpace(printer.DisplayName) ? printer.Name + " @ " + HostName.Replace(".local", "", StringComparison.OrdinalIgnoreCase) : printer.DisplayName.Trim();
+    public string InstanceName(SharedPrinter printer) => InstanceName(printer, HostName);
+
+    internal static string InstanceName(SharedPrinter printer, string hostName) =>
+        string.IsNullOrWhiteSpace(printer.DisplayName) ? printer.Name + " @ " + hostName.Replace(".local", "", StringComparison.OrdinalIgnoreCase) : printer.DisplayName.Trim();
 
     public async ValueTask DisposeAsync()
     {

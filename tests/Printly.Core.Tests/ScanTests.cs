@@ -108,4 +108,35 @@ public class ScanTests
         Assert.Equal(new JpegInfo(200, 300, 1), JpegInfo.Read(Jpeg));
         for (int n = 0; n < 17; n++) Assert.Null(JpegInfo.Read(Jpeg.AsSpan(0, n)));
     }
+
+    [Fact]
+    public Task SetupGuideNamesThePrintersSafely()
+    {
+        var odd = Ipp.Color with { DisplayName = "</script><b>Desk" };
+        var (service, _) = Ipp.Service(odd);
+        return Serve(service, async http =>
+        {
+            string page = await http.GetStringAsync("/setup");
+            Assert.DoesNotContain("</script><b>", page);
+            Assert.Contains("\\u003Cb\\u003EDesk", page);
+            Assert.Contains("org.mopria.printplugin", page);
+        });
+    }
+
+    private static async Task Serve(IppPrinterService service, Func<HttpClient, Task> test)
+    {
+        await using var server = new IppHttpServer(service);
+        server.Start([0]);
+        using var client = Client(server.Port);
+        await test(client);
+    }
+
+    [Theory]
+    [InlineData(14, 21)]
+    [InlineData(26, 25)]
+    [InlineData(106, 41)]
+    public void QrCodeUsesTheSmallestSizeThatFits(int length, int size) => Assert.Equal(size, QrCode.SvgPath(new string('a', length)).Size);
+
+    [Fact]
+    public void QrCodeRefusesLongText() => Assert.Throws<ArgumentException>(() => QrCode.Encode(new string('a', 107)));
 }

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Printly: set up your phone</title>
+<style>
+  :root { --bg:#f6f5fa; --card:#fff; --text:#1d1b26; --muted:#6b6880; --line:#e6e3ef; --accent:#0e7490; --soft:#d9f1f3; color-scheme:light dark; }
+  @media (prefers-color-scheme:dark) { :root { --bg:#14131a; --card:#1d1b26; --text:#ece9f5; --muted:#9c98ad; --line:#3a3649; --accent:#0e9aa7; --soft:#133f44; } }
+  * { box-sizing:border-box; }
+  body { margin:0 auto; max-width:32em; padding:1.2em 1.1em 3em; font:17px/1.5 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+  h1 { font-size:1.35em; margin:.2em 0 .5em; line-height:1.25; }
+  h1:focus { outline:none; }
+  .tabs { display:grid; grid-template-columns:1fr 1fr; gap:.5em; margin-bottom:1.2em; }
+  .tabs button { background:var(--card); color:var(--text); border:1px solid var(--line); font-weight:500; padding:.55em; }
+  .tabs button[aria-pressed=true] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); font-weight:600; }
+  .count { color:var(--muted); font-size:.85em; }
+  button, .button { display:block; width:100%; text-align:center; text-decoration:none; font:inherit; font-weight:600; padding:.8em; border-radius:12px; border:0; margin-top:.6em; background:var(--accent); color:#fff; cursor:pointer; }
+  .plain { background:none; color:var(--text); border:1px solid var(--line); }
+  .tabs button { margin:0; }
+  .phone { width:15em; max-width:100%; margin:1.1em auto; padding:.9em .7em 1.2em; border:3px solid var(--muted); border-radius:1.6em; background:var(--card); font-size:.85em; }
+  .phone b { display:block; margin:.1em .4em .5em; }
+  .phone div { padding:.55em .7em; border-radius:.7em; margin-top:.3em; border:1px solid var(--line); overflow-wrap:anywhere; }
+  .phone div.tap { background:var(--soft); border:2px solid var(--accent); font-weight:600; }
+  .phone div.tap::after { content:"\00a0\1F448"; }
+  ol, ul { padding-left:1.3em; }
+  li { margin:.35em 0; }
+</style>
+</head>
+<body>
+<div class="tabs" role="group" aria-label="Your phone">
+  <button id="android" type="button">Android</button>
+  <button id="iphone" type="button">iPhone or iPad</button>
+</div>
+<main id="step" aria-live="polite"></main>
+<script>
+(() => {
+  const printers = /*PRINTERS*/[];
+  const name = printers[0] || "your printer";
+  const which = printers.length > 1 ? "Pick one of these: " + printers.join(", ") + "." : "Pick " + name + ".";
+  const store = "https://play.google.com/store/apps/details?id=org.mopria.printplugin";
+
+  const pickOnAndroid = { title: "Choose a printer", rows: ["Save as PDF", name, "All printers…"], tap: 1 };
+  const guides = {
+    android: [
+      { title: "First, try printing", steps: ["Open a photo or document.", "Tap Share or the ⋮ menu, then Print.", "Tap Select a printer at the top. If yours isn't listed, tap All printers.", which, "Tap the print button."],
+        phone: pickOnAndroid, next: "I don't see the printer", done: "It printed" },
+      { title: "Install Mopria", text: "Mopria Print Service is a free app that helps Android find printers. Tap the button, install it, then come back to this page.",
+        phone: { title: "Google Play", rows: ["Mopria Print Service", "Install"], tap: 1 }, link: ["Install Mopria", store], next: "I installed it" },
+      { title: "Turn Mopria on", steps: ["Open your phone's Settings.", "Search for Printing and open it.", "Tap Mopria Print Service and turn it on. It may already be on."],
+        phone: { title: "Settings › Printing", rows: ["Default Print Service", "Mopria Print Service: On"], tap: 1 }, next: "It's on" },
+      { title: "Print again", steps: ["Open a photo or document and choose Print.", "Tap Select a printer, then All printers.", which, "Tap the print button."],
+        phone: pickOnAndroid, next: "I still don't see it", done: "It printed" },
+      { help: true },
+    ],
+    iphone: [
+      { title: "Print from your iPhone or iPad", text: "There is nothing to install.", steps: ["Open a photo or document.", "Tap the Share button, then Print. You may need to scroll down."],
+        phone: { title: "Share", rows: ["Copy", "Add to Favorites", "Print"], tap: 2 }, next: "Next" },
+      { title: "Choose the printer", steps: ["Tap Printer.", which, "Tap Print at the top."],
+        phone: { title: "Printer", rows: printers.length ? printers.slice(0, 3) : [name], tap: 0 }, next: "I don't see the printer", done: "It printed" },
+      { help: true },
+    ],
+  };
+  const help = { title: "If the printer is still missing", list: ["Check that the PC is on and awake, and that sharing is on in Printly.", "Connect the phone to the same Wi-Fi as the PC. Guest Wi-Fi usually blocks printers.",
+    "Turn off any VPN on the phone.", "Turn the phone's Wi-Fi off and on, wait a few seconds, then try again."] };
+
+  const el = (tag, text, props) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text }, props);
+  const phoneType = /Android/i.test(navigator.userAgent) ? "android" : /iPhone|iPad|Macintosh/i.test(navigator.userAgent) ? "iphone" : "android";
+  // Remember the step: installing the app sends people away, and phones often reload the page when they return.
+  let [guide, at] = (() => { try { const s = JSON.parse(sessionStorage.getItem("setup")); return guides[s[0]][s[1]] ? s : [phoneType, 0]; } catch { return [phoneType, 0]; } })();
+
+  function go(newGuide, step, focus) {
+    guide = newGuide; at = step;
+    try { sessionStorage.setItem("setup", JSON.stringify([guide, at])); } catch { }
+    for (const id of ["android", "iphone"]) document.getElementById(id).setAttribute("aria-pressed", id === guide);
+    const all = guides[guide], s = all[at].help ? help : all[at], out = [];
+    if (!all[at].help) out.push(el("div", "Step " + (at + 1) + " of " + (all.length - 1), { className: "count" }));
+    const title = el("h1", s.title, { tabIndex: -1 });
+    out.push(title);
+    if (s.text) out.push(el("p", s.text));
+    for (const [tag, items] of [["ol", s.steps], ["ul", s.list]]) if (items) { const l = el(tag); l.append(...items.map(i => el("li", i))); out.push(l); }
+    if (s.phone) {
+      const p = el("div", undefined, { className: "phone" });
+      p.setAttribute("aria-hidden", "true"); // repeats the steps above
+      p.append(el("b", s.phone.title), ...s.phone.rows.map((r, i) => el("div", r, { className: i === s.phone.tap ? "tap" : "" })));
+      out.push(p);
+    }
+    if (s.link) out.push(el("a", s.link[0], { className: "button", href: s.link[1], target: "_blank", rel: "noopener" }));
+    if (s.done) { const b = el("button", s.done); b.addEventListener("click", finish); out.push(b); }
+    if (s.next) { const b = el("button", s.next, { className: s.done || s.link ? "plain" : "" }); b.addEventListener("click", () => go(guide, at + 1, true)); out.push(b); }
+    if (at > 0) { const b = el("button", s === help ? "Start again" : "Back", { className: "plain" }); b.addEventListener("click", () => go(guide, s === help ? 0 : at - 1, true)); out.push(b); }
+    show(out, title, focus);
+  }
+  function show(nodes, title, focus) { document.getElementById("step").replaceChildren(...nodes); if (focus) { title.focus(); scrollTo(0, 0); } }
+  function finish() {
+    try { sessionStorage.removeItem("setup"); } catch { }
+    const title = el("h1", "You're all set", { tabIndex: -1 }), again = el("button", "Start again", { className: "plain" });
+    again.addEventListener("click", () => go(guide, 0, true));
+    show([title, el("p", "Your phone can print to " + (printers.length > 1 ? "these printers" : name) + " whenever the PC is on and you are on the same Wi-Fi."), again], title, true);
+  }
+  for (const id of ["android", "iphone"]) document.getElementById(id).addEventListener("click", () => go(id, 0));
+  go(guide, at);
+})();
+</script>
+</body>
+</html>

@@ -284,7 +284,7 @@ public sealed class PrintlyController : BackgroundService
             JobView[] jobs; lock (recentJobs) jobs = recentJobs.ToArray();
             return new StateView(typeof(PrintlyController).Assembly.GetName().Version?.ToString(3) ?? "", settings.SharingEnabled, server is not null,
                 HostName, server?.Port ?? 0, error, warning, printers, jobs, SaveFolderState(routes), Flips(), Desktop.Waiting,
-                settings.ScanEnabled, ScanAddresses());
+                settings.ScanEnabled, PageAddresses("scan"), PageAddresses("setup"), SetupQr());
         }
         finally { gate.Release(); }
     }
@@ -380,8 +380,17 @@ public sealed class PrintlyController : BackgroundService
         }
     }
 
-    /// <summary>Addresses of the scan page: by name, then by number for phones that can't look up .local names.</summary>
-    private List<string> ScanAddresses()
+    /// <summary>The setup page's QR code. It uses the number address, because older Android phones can't look up .local names.</summary>
+    private QrView? SetupQr()
+    {
+        var addresses = PageAddresses("setup");
+        if (addresses.Count == 0) return null;
+        var (size, path) = QrCode.SvgPath(addresses.Count > 1 ? addresses[1] : addresses[0]);
+        return new QrView(size, path);
+    }
+
+    /// <summary>Addresses of one of the phone pages: by name, then by number for phones that can't look up .local names.</summary>
+    private List<string> PageAddresses(string page)
     {
         if (server is not { Port: > 0 } live) return [];
         var hosts = new List<string> { HostName };
@@ -396,7 +405,7 @@ public sealed class PrintlyController : BackgroundService
                 .Select(a => a.Address.ToString()));
         }
         catch (System.Net.NetworkInformation.NetworkInformationException) { }
-        return hosts.Distinct().Select(h => $"http://{h}:{live.Port}/scan").ToList();
+        return hosts.Distinct().Select(h => $"http://{h}:{live.Port}/{page}").ToList();
     }
 
     public async Task SetScanningAsync(bool enabled)

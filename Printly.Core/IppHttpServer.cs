@@ -205,6 +205,13 @@ public sealed class IppHttpServer : IAsyncDisposable
                 await WriteResponseAsync(stream, 200, "text/html; charset=utf-8", head.Method == "HEAD" ? [] : page, keepAlive, token, page.Length);
                 return keepAlive;
             }
+            if (clean is "/setup" or "/setup/")
+            {
+                var guide = SetupPage.Render(service.Routes.Values.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase), service.HostName);
+                await WriteResponseAsync(stream, 200, "text/html; charset=utf-8", head.Method == "HEAD" ? [] : guide, keepAlive, token, guide.Length,
+                    extraHeaders: "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\n");
+                return keepAlive;
+            }
             await WriteResponseAsync(stream, 404, "text/plain; charset=utf-8", "Not found."u8.ToArray(), keepAlive, token);
             return keepAlive;
         }
@@ -326,7 +333,7 @@ public sealed class IppHttpServer : IAsyncDisposable
         var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Printly</title></head><body style=\"font-family:system-ui,sans-serif;max-width:40em;margin:2em auto;padding:0 1em\"><h1>Printly</h1><p>These printers are shared with iPhone, iPad, Android, Mac and other devices on this network:</p><ul>");
         foreach (var printer in service.Routes.Values.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
             sb.Append("<li>").Append(WebUtility.HtmlEncode(printer.Title)).Append("</li>");
-        return sb.Append("</ul>").Append(Scans is { Enabled: true } ? "<p><a href=\"/scan\">Scan a page</a></p>" : "").Append("</body></html>").ToString();
+        return sb.Append("</ul><p><a href=\"/setup\">Help with printing from your phone</a></p>").Append(Scans is { Enabled: true } ? "<p><a href=\"/scan\">Scan a page</a></p>" : "").Append("</body></html>").ToString();
     }
 
     public static async Task DrainAsync(Stream stream, HttpRequestHead head, CancellationToken token)
