@@ -201,8 +201,9 @@ public sealed class IppHttpServer : IAsyncDisposable
             string clean = path.Split('?')[0];
             if (clean == "/" || clean.StartsWith("/ipp/print", StringComparison.OrdinalIgnoreCase))
             {
-                var page = Encoding.UTF8.GetBytes(StatusPage());
-                await WriteResponseAsync(stream, 200, "text/html; charset=utf-8", head.Method == "HEAD" ? [] : page, keepAlive, token, page.Length);
+                var page = HomePage.Render(service.Routes.Values.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase), Scans is { Enabled: true }, service.Jobs.Flips.Pending.Count > 0);
+                await WriteResponseAsync(stream, 200, "text/html; charset=utf-8", head.Method == "HEAD" ? [] : page, keepAlive, token, page.Length,
+                    extraHeaders: "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\n");
                 return keepAlive;
             }
             if (clean is "/setup" or "/setup/")
@@ -265,17 +266,14 @@ public sealed class IppHttpServer : IAsyncDisposable
 
         var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             + "<meta name=\"apple-mobile-web-app-title\" content=\"Printly flip\"><title>Printly: flip the pages</title>"
-            + "<style>body{font:17px/1.5 system-ui,-apple-system,sans-serif;max-width:30em;margin:2em auto;padding:0 1.2em;color:#1d1b26}h1{font-size:1.4em}"
-            + "button{font:inherit;width:100%;padding:.9em;border-radius:12px;border:0;margin:.4em 0;cursor:pointer}.go{background:#0e7490;color:#fff;font-weight:600}.no{background:#eee}"
-            + "section{border-top:1px solid #8884;margin-top:1.2em}.hint{opacity:.7;font-size:.9em}"
-            + "@media(prefers-color-scheme:dark){body{background:#14131a;color:#ece9f5}.no{background:#2d2a3a;color:#ece9f5}}</style>");
+            + "<style>" + HomePage.Style + " section { border-top:1px solid var(--line); margin-top:1.2em; } a { color:var(--accent); } a.back { color:var(--muted); }</style>");
         int status = 200;
         if (code.Length == 0)
         {
             // The page to keep open or add to the Home Screen: phones can't open a page by themselves when a job reaches the flip.
             var waiting = flips.Pending;
             if (waiting.Count == 0) sb.Append("<meta http-equiv=\"refresh\" content=\"5\">");
-            sb.Append("</head><body>");
+            sb.Append("</head><body><a class=\"back\" href=\"/\">\u2039 Printly</a>");
             if (waiting.Count == 0)
                 sb.Append("<h1>Nothing to flip right now</h1><p>Keep this page open, or add it to your Home Screen (Share, then Add to Home Screen). ")
                   .Append("When the front sides of a two-sided job have printed, a Continue button shows up here.</p><p class=\"hint\">This page checks again every few seconds.</p>");
@@ -288,7 +286,7 @@ public sealed class IppHttpServer : IAsyncDisposable
         else
         {
             var flip = flips.Find(code);
-            sb.Append("</head><body>");
+            sb.Append("</head><body><a class=\"back\" href=\"/\">\u2039 Printly</a>");
             if (done is not null) sb.Append("<h1>").Append(done).Append("</h1><p><a href=\"/flip\">Back to the flip page</a></p>");
             else if (flip is null) { status = 404; sb.Append("<h1>Nothing to continue</h1><p>This job already finished or was canceled.</p><p><a href=\"/flip\">Open the flip page</a></p>"); }
             else { sb.Append("<h1>Flip the pages</h1>"); AppendFlip(sb, flip, "", false); }
@@ -321,19 +319,11 @@ public sealed class IppHttpServer : IAsyncDisposable
         sb.Append("<p>The front sides of <b>").Append(WebUtility.HtmlEncode(flip.JobName)).Append("</b> are printed on <b>").Append(WebUtility.HtmlEncode(printer)).Append("</b>.</p>")
           .Append(FlipPicture)
           .Append("<ol><li>Take the printed stack out without changing its order.</li><li>Turn it over like a book page (sideways, along the long edge). Don't spin it around: the top stays at the top.</li><li>Put it back in the paper tray with the blank sides where a blank sheet's printing side goes, then press Continue.</li></ol>")
-          .Append("<form method=\"post\"").Append(action.Length > 0 ? " action=\"" + action + "\"" : "").Append("><button class=\"go\" name=\"action\" value=\"continue\">Continue: print the back sides</button>")
-          .Append("<button class=\"no\" name=\"action\" value=\"cancel\">Cancel the back sides</button></form>")
+          .Append("<form method=\"post\"").Append(action.Length > 0 ? " action=\"" + action + "\"" : "").Append("><button name=\"action\" value=\"continue\">Continue: print the back sides</button>")
+          .Append("<button class=\"plain\" name=\"action\" value=\"cancel\">Cancel the back sides</button></form>")
           .Append(flip.Expires == DateTimeOffset.MaxValue ? "<p class=\"hint\">Take your time: the job waits until you press Continue or Cancel.</p>"
             : "<p class=\"hint\">If nobody presses Continue by " + flip.Expires.ToLocalTime().ToString("t", CultureInfo.CurrentCulture) + ", the back sides are skipped.</p>");
         if (several) sb.Append("</section>");
-    }
-
-    private string StatusPage()
-    {
-        var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Printly</title></head><body style=\"font-family:system-ui,sans-serif;max-width:40em;margin:2em auto;padding:0 1em\"><h1>Printly</h1><p>These printers are shared with iPhone, iPad, Android, Mac and other devices on this network:</p><ul>");
-        foreach (var printer in service.Routes.Values.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
-            sb.Append("<li>").Append(WebUtility.HtmlEncode(printer.Title)).Append("</li>");
-        return sb.Append("</ul><p><a href=\"/setup\">Help with printing from your phone</a></p>").Append(Scans is { Enabled: true } ? "<p><a href=\"/scan\">Scan a page</a></p>" : "").Append("</body></html>").ToString();
     }
 
     public static async Task DrainAsync(Stream stream, HttpRequestHead head, CancellationToken token)
