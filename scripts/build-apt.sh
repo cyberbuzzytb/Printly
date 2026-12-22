@@ -32,13 +32,14 @@ cp "$debs"/*.deb "$site/apt/pool/"
 cd "$site/apt"
 for arch in amd64 arm64; do
     dir=dists/stable/main/binary-$arch
-    mkdir -p "$dir/by-hash/SHA256"
+    mkdir -p "$dir/by-hash/SHA256" "$dir/by-hash/SHA512"
     apt-ftparchive --arch "$arch" packages pool > "$dir/Packages"
     grep -q '^Package: printly$' "$dir/Packages" || { echo "No $arch package in $debs" >&2; exit 1; }
     gzip -9nk "$dir/Packages"
     # Lets apt fetch the index that matches its Release file, even while the website is changing.
     for file in "$dir/Packages" "$dir/Packages.gz"; do
         cp "$file" "$dir/by-hash/SHA256/$(sha256sum "$file" | cut -d' ' -f1)"
+        cp "$file" "$dir/by-hash/SHA512/$(sha512sum "$file" | cut -d' ' -f1)"
     done
 done
 # Written outside the folder first, so that Release doesn't list itself.
