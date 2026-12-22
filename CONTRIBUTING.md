@@ -4,7 +4,7 @@ Thanks for helping! Printly is a free, open-source project by MiniTools.Team.
 
 ## Reporting bugs and asking for features
 
-Open an issue with:
+To report how your printer works, the quickest way is **Test your printer** in Printly's settings: it prints a test page and fills in the report. Otherwise, open an issue with:
 
 - your Printly version and platform (Windows 10/11 or your Linux distribution);
 - the phone or tablet and OS version you printed from (iPhone, iPad or Android);

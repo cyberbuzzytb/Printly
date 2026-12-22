@@ -141,6 +141,15 @@ public sealed class JobManager : IAsyncDisposable
         return job;
     }
 
+    /// <summary>Prints a document that is already here, such as the test page.</summary>
+    public PrintJob Print(string printer, string name, string user, PrintOptions options, string format, byte[] document)
+    {
+        var job = Create(printer, name, user, options, awaitingDocument: false);
+        job.SetDocument(format, document);
+        Enqueue(job);
+        return job;
+    }
+
     public PrintJob? Get(int id) => jobs.TryGetValue(id, out var job) ? job : null;
     public IEnumerable<PrintJob> ForPrinter(string printer) => jobs.Values.Where(j => j.PrinterName == printer);
 

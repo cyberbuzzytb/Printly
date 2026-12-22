@@ -36,6 +36,10 @@ The small Printly icon in the notification area gives quick controls: **Open set
 
 Paper sizes, color and duplex options reflect what the Windows driver reports, plus any sizes you add. Settings live in `%ProgramData%\Printly\settings.json`; Windows printer defaults are not modified.
 
+## Help test your printer
+
+We only have a few printers to test with, so reports from yours help, even when everything works. In settings, under **Test your printer**, print a test page, then choose **Everything looks right** or **Something is wrong**. Printly fills in a report and opens it on GitHub, where you check it, add photos if you like, and press **Create**. Nothing is sent before that. If you can't get that far, [open a report here](https://github.com/cyberbuzzytb/Printly/issues/new/choose).
+
 ## How printing works
 
 Bonjour/mDNS advertises `_ipp._tcp` with the AirPrint `_universal` subtype on every active network adapter, answering each with that adapter's own address (so VPN, Hyper-V or multiple adapters don't hide the printer). IPP listens on TCP 631, falling back to 8631, 8632, then 18631.

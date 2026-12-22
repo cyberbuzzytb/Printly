@@ -122,6 +122,10 @@ public sealed class AdminServer(PrintlyController controller, AppPaths paths) : 
                     var update = JsonSerializer.Deserialize(body, PrintlyJson.Default.PrinterUpdate) ?? throw new JsonException();
                     string? problem = await controller.UpdatePrinterAsync(update);
                     return problem is null ? (204, "text/plain", []) : Text(400, problem);
+                case ("POST", "/api/test-print"):
+                    var test = JsonSerializer.Deserialize(body, PrintlyJson.Default.TestPrintRequest) ?? throw new JsonException();
+                    var (started, testProblem) = await controller.PrintTestPageAsync(test.Name);
+                    return started is null ? Text(400, testProblem) : Json(JsonSerializer.SerializeToUtf8Bytes(started, PrintlyJson.Default.TestPrintStarted));
                 case ("POST", "/api/save-folder"):
                     var folder = JsonSerializer.Deserialize(body, PrintlyJson.Default.SaveFolderUpdate) ?? throw new JsonException();
                     string? folderProblem = await controller.UpdateSaveFolderAsync(folder);

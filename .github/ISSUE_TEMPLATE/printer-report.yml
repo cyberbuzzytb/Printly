@@ -1,0 +1,49 @@
+name: Printer test or problem
+description: Tell us how Printly works with your printer, good or bad
+title: "Printer: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If Printly is installed, **Test your printer** in its settings can fill in this report for you. Reports are public, so leave out anything private.
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did it go?
+      options:
+        - Everything works
+        - Something is wrong
+        - I can't install or open Printly
+    validations:
+      required: true
+  - type: input
+    id: printer
+    attributes:
+      label: Printer model
+      placeholder: HP Ink Tank 310
+    validations:
+      required: true
+  - type: input
+    id: computer
+    attributes:
+      label: Computer
+      placeholder: Windows 11, or your Linux version
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone
+      placeholder: iPhone 13 with iOS 19, or Pixel 7 with Android 16
+  - type: input
+    id: version
+    attributes:
+      label: Printly version
+      description: Select "Show technical details" in Printly's settings to see it.
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened?
+      description: What did you print, what did you expect, and what came out? Photos of the paper help.
+    validations:
+      required: true

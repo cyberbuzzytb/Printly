@@ -108,7 +108,11 @@ public sealed record StateView(
     string Version, bool SharingEnabled, bool Running, string Host, int Port, string? Error, string? Warning,
     IReadOnlyList<PrinterView> Printers, IReadOnlyList<JobView> Jobs, SaveFolderView SaveFolder, IReadOnlyList<FlipView> Flips,
     IReadOnlyList<string>? Handoffs = null, bool ScanEnabled = false, IReadOnlyList<string>? ScanAddresses = null,
-    IReadOnlyList<string>? SetupAddresses = null, QrView? SetupQr = null, bool ScanWaiting = false);
+    IReadOnlyList<string>? SetupAddresses = null, QrView? SetupQr = null, bool ScanWaiting = false, string System = "");
+
+public sealed record TestPrintRequest(string Name);
+
+public sealed record TestPrintStarted(int JobId, int Pages);
 
 /// <summary>A QR code as an SVG path, one unit per module.</summary>
 public sealed record QrView(int Size, string Path);
@@ -130,6 +134,8 @@ public sealed record AdminEndpoint(int Port, string Token);
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(ServiceSettings))]
 [JsonSerializable(typeof(StateView))]
+[JsonSerializable(typeof(TestPrintRequest))]
+[JsonSerializable(typeof(TestPrintStarted))]
 [JsonSerializable(typeof(SharingRequest))]
 [JsonSerializable(typeof(PrinterUpdate))]
 [JsonSerializable(typeof(AdminEndpoint))]

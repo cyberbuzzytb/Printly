@@ -22,7 +22,9 @@
   .sub { color:var(--muted); font-size:13px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:14px; }
   label.field { display:flex; flex-direction:column; gap:5px; font-size:12.5px; color:var(--muted); }
-  select, input[type=number], input[type=text] { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
+  textarea { resize:vertical; }
+  button[aria-pressed=true]:not(#advanced) { border-color:var(--accent); background:var(--accent-soft); }
+  select, textarea, input[type=number], input[type=text] { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
   button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:9px; padding:7px 14px; cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   button:disabled { opacity:.5; cursor:default; }
@@ -76,9 +78,22 @@
   <div id="saveFolder"></div>
   <div class="row" style="margin:32px 4px 10px"><h2 style="margin:0">Recent prints</h2><span class="spacer"></span><button id="history" class="adv">Download history (CSV)</button><button id="clearHistory">Clear history</button></div>
   <div class="card" style="overflow-x:auto"><table><thead><tr><th>Time</th><th>Document</th><th>Printer</th><th class="adv">From</th><th>Result</th></tr></thead><tbody id="jobs"></tbody></table></div>
-  <h2>Something not working?</h2>
+  <h2 id="test">Test your printer</h2>
   <div class="card">
-    <div class="row"><div class="sub" style="flex:1; min-width:220px">Copy a report about your printers and settings, then paste it where you ask for help. It doesn't include what you printed, but it can include printer names, folder names and network addresses.</div><button id="diagnostics">Copy problem report</button></div>
+    <div class="sub">Print a test page, look at the paper, then tell us how it went. Reports from other printers help us fix Printly for everyone. The test uses the printer's settings above, so change pages per sheet, color or paper size first if you want to test those.</div>
+    <div class="row" style="margin-top:12px"><select id="testPrinter" aria-label="Printer to test"></select><button id="testPrint" class="primary">Print a test page</button><span id="testStatus" class="sub" role="status"></span></div>
+    <h3>How did it go?</h3>
+    <div class="row" style="margin-top:8px"><button id="testGood" aria-pressed="false">Everything looks right</button><button id="testBad" aria-pressed="false">Something is wrong</button></div>
+    <div id="testForm" hidden>
+      <div id="testProblems"></div>
+      <label class="field" style="margin-top:12px"><span id="testNotesLabel"></span><textarea id="testNotes" rows="3" maxlength="1500"></textarea></label>
+      <div class="row" style="margin-top:12px"><button id="testSend" class="primary">Open my report on GitHub</button><button id="testCopy">Copy it instead</button></div>
+      <div class="sub" style="margin-top:8px">Nothing is sent until you press Create on GitHub, where you need a free account. Reports are public. Yours has your answers, the printer's driver name and settings, and your Printly and system versions. You can add photos of the paper there.</div>
+    </div>
+  </div>
+  <h2>Need help?</h2>
+  <div class="card">
+    <div class="row"><div class="sub" style="flex:1; min-width:220px">Copy a report about your printers and settings, then paste it where you ask for help. It doesn't include what you printed, but it has this PC's name, printer and folder names, and network addresses, so check it before you post it publicly.</div><button id="diagnostics">Copy problem report</button></div>
     <details id="logBox" class="adv" style="margin-top:14px"><summary>Show protocol log</summary><pre id="log"></pre></details>
   </div>
 </main>
@@ -291,6 +306,49 @@
   // Fax, OneNote and the like only matter to someone who goes looking for them.
   const tuckedAway = (p) => p.isVirtual && !p.shared;
 
+  // ---- Test page and report ----
+  const problems = ["Nothing came out", "My phone can't find the printer", "It printed from this PC but not from my phone", "Edges are cut off", "Wrong size or paper", "Colors are wrong or missing",
+    "Pages are in the wrong order", "The back side is upside down", "Blurry or hard to read", "Something else"];
+  let testJob = null, testResult = null;
+  for (const p of problems) $("testProblems").append(el("label", { className: "check" }, el("input", { type: "checkbox", value: p }), el("span", { textContent: p })));
+
+  function renderTest(s) {
+    const pick = $("testPrinter"), names = s.printers.filter(p => p.shared).map(p => p.name);
+    if (names.join("\n") !== [...pick.options].map(o => o.value).join("\n")) {
+      const before = pick.value;
+      pick.replaceChildren(...names.map(n => el("option", { value: n, textContent: n, selected: n === before })));
+    }
+    $("testPrint").disabled = !s.running || !names.length;
+    if (!s.running || !names.length) $("testStatus").textContent = "Switch on a printer above first.";
+    else {
+      const job = testJob && s.jobs.find(j => j.id === testJob.jobId && j.printer === testJob.printer);
+      $("testStatus").textContent = job ? job.state + (job.message && !job.state.includes(job.message) ? ": " + job.message : "") : "";
+    }
+  }
+
+  function chooseResult(good) {
+    testResult = good ? "good" : "bad";
+    $("testGood").setAttribute("aria-pressed", String(good)); $("testBad").setAttribute("aria-pressed", String(!good));
+    $("testForm").hidden = false; $("testProblems").hidden = good;
+    $("testNotesLabel").textContent = good ? "Anything to add? For example, the phone you printed from. (Optional)" : "What happened, and which phone did you print from?";
+  }
+
+  function testReport() {
+    const p = state && state.printers.find(x => x.name === $("testPrinter").value);
+    const picked = [...$("testProblems").querySelectorAll("input:checked")].map(i => i.value);
+    if (testResult === "bad" && !picked.length && !$("testNotes").value.trim()) { toast("Tick what went wrong, or describe it."); return null; }
+    const model = p ? p.driver || p.name : "Unknown printer";
+    const paper = p && (p.mediaChoices.find(m => m.pwg === p.media) || {}).label;
+    const job = testJob && p && testJob.printer === p.name && state.jobs.find(j => j.id === testJob.jobId && j.printer === testJob.printer);
+    const lines = ["**Result:** " + (testResult === "good" ? "Everything looks right" : "Something is wrong")];
+    if (testResult === "bad") for (const x of picked) lines.push("- " + x);
+    lines.push("", "**Notes:** " + ($("testNotes").value.trim() || "None"), "", "**Printer driver:** " + model);
+    if (p) lines.push("**Settings:** " + [paper || p.media, p.alwaysMonochrome ? "always black and white" : p.colorMode, p.sides, p.pagesPerSheet + " per sheet", ["", "", "", "draft", "normal", "best"][p.quality] + " quality",
+      p.isDuplex ? "printer can print both sides" : "one-sided printer", p.manualTwoSided ? "two-sided by hand on" : "", p.driverFlipGuide ? "driver has a flip guide" : ""].filter(Boolean).join(", "));
+    lines.push("**Test page:** " + (job ? job.state : "not printed from settings"), "**Printly:** " + state.version, "**System:** " + state.system);
+    return { title: (testResult === "good" ? "Works: " : "Problem: ") + model, body: lines.join("\n") };
+  }
+
   function render() {
     const s = state;
     $("statusDot").className = "dot " + (s.error ? "bad" : s.running ? "on" : "");
@@ -319,6 +377,7 @@
     $("setup").replaceChildren(renderSetup(s));
     $("scanning").replaceChildren(renderScanning(s));
     $("saveFolder").replaceChildren(renderSaveFolder(s.saveFolder));
+    renderTest(s);
     const jobs = $("jobs"); jobs.replaceChildren();
     for (const j of s.jobs) jobs.append(el("tr", {},
       el("td", { textContent: new Date(j.time).toLocaleTimeString() }), el("td", { textContent: j.name }), el("td", { textContent: j.printer }),
@@ -349,6 +408,23 @@
     advanced = !advanced;
     try { localStorage.setItem("printly-advanced", advanced ? "1" : "0"); } catch { }
     if (state) render();
+  });
+  $("testPrint").addEventListener("click", async () => {
+    const printer = $("testPrinter").value;
+    $("testPrint").disabled = true;
+    try { const r = await api("/api/test-print", { name: printer }); testJob = { jobId: r.jobId, printer }; toast("Printing " + (r.pages === 1 ? "a test page" : r.pages + " test pages")); }
+    catch (x) { toast(x.message); }
+    load();
+  });
+  $("testGood").addEventListener("click", () => chooseResult(true));
+  $("testBad").addEventListener("click", () => chooseResult(false));
+  $("testSend").addEventListener("click", () => {
+    const r = testReport();
+    if (r) window.open("https://github.com/cyberbuzzytb/Printly/issues/new?title=" + encodeURIComponent(r.title) + "&body=" + encodeURIComponent(r.body), "_blank", "noopener");
+  });
+  $("testCopy").addEventListener("click", async () => {
+    const r = testReport(); if (!r) return;
+    try { await navigator.clipboard.writeText(r.title + "\n\n" + r.body); toast("Copied"); } catch { toast("Your browser didn't allow copying."); }
   });
   $("logBox").addEventListener("toggle", load);
   $("history").addEventListener("click", async () => {

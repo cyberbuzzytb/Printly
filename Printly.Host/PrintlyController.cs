@@ -288,7 +288,32 @@ public sealed class PrintlyController : BackgroundService
             JobView[] jobs; lock (recentJobs) jobs = recentJobs.ToArray();
             return new StateView(typeof(PrintlyController).Assembly.GetName().Version?.ToString(3) ?? "", settings.SharingEnabled, server is not null,
                 HostName, server?.Port ?? 0, error, warning, printers, jobs, SaveFolderState(routes), Flips(), Desktop.Waiting,
-                settings.ScanEnabled, PageAddresses("scan"), PageAddresses("setup"), SetupQr(), DesktopScans.Waiting);
+                settings.ScanEnabled, PageAddresses("scan"), PageAddresses("setup"), SetupQr(), DesktopScans.Waiting,
+                System.Runtime.InteropServices.RuntimeInformation.OSDescription.Trim());
+        }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>Prints the test page the way a phone would when nothing is changed on the phone.</summary>
+    public async Task<(TestPrintStarted? Started, string Problem)> PrintTestPageAsync(string name)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            if (server is not { } live) return (null, "Turn on printing from phones first.");
+            if (shared.FirstOrDefault(p => p.Name == name) is not { } printer) return (null, "Switch this printer on first.");
+            var paper = MediaCatalog.Find(printer.DefaultMedia) ?? MediaCatalog.Find(MediaCatalog.FallbackPwg)!;
+            var options = new PrintOptions(
+                Sides: printer.IsDuplex ? printer.DefaultSides : "one-sided",
+                ColorMode: printer.IsColor ? printer.DefaultColorMode : "monochrome",
+                Media: paper.Pwg, Quality: printer.DefaultQuality,
+                ManualDuplex: printer.ManualDuplex, BacksReversed: printer.BacksReversed, BacksRotated: printer.BacksRotated,
+                DriverFlipGuide: printer.DriverFlipGuide, PagesPerSheet: printer.PagesPerSheet);
+            int pages = TestPage.PagesFor(options);
+            string settings = $"{paper.Label}, {options.ColorMode}, {options.Sides}, {options.PagesPerSheet} per sheet";
+            var job = live.Printer.Jobs.Print(printer.Name, "Printly test page", "This PC", options, "application/pdf", TestPage.Build(paper, pages, printer.MakeAndModel, settings));
+            Log($"TEST-PAGE job={job.Id} printer={printer.Name} pages={pages} {settings}");
+            return (new TestPrintStarted(job.Id, pages), "");
         }
         finally { gate.Release(); }
     }
