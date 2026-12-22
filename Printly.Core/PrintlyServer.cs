@@ -15,6 +15,7 @@ public sealed class PrintlyServer : IAsyncDisposable
     public string HostName { get; }
     public int Port => http?.Port ?? 0;
     public bool AdvertiseBonjour { get; init; } = true;
+    public ScanDesk? Scans { get; init; }
     /// <summary>Raised when Bonjour advertising stops unexpectedly (for example the UDP port is unavailable).</summary>
     public event Action<Exception>? BonjourFaulted;
 
@@ -30,7 +31,7 @@ public sealed class PrintlyServer : IAsyncDisposable
     public void Start(IReadOnlyList<int>? ports = null)
     {
         if (http is not null) throw new InvalidOperationException("Printly is already running.");
-        http = new IppHttpServer(Printer, log);
+        http = new IppHttpServer(Printer, log) { Scans = Scans };
         http.Start(ports);
         log($"START version={typeof(PrintlyServer).Assembly.GetName().Version} host={HostName} port={http.Port}");
         if (!AdvertiseBonjour) return;

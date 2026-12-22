@@ -101,6 +101,7 @@ internal sealed class CupsPlatform : IPrinterPlatform
     }
 
     public IPrintSink CreateSink(Func<string, PlatformPrinter?> lookup, string spoolDirectory, Action<string> log) => new CupsSink(cups, lookup, log);
+    public IScannerBackend CreateScanner(string spoolDirectory, Action<string> log) => new SaneScanner(log);
 
     internal sealed record CupsQueue(bool AcceptsUrf, bool AcceptsPwg);
 

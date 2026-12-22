@@ -33,6 +33,7 @@ public interface IPrinterPlatform
     IReadOnlyList<int> IppPorts { get; }
     Task<List<PlatformPrinter>> EnumerateAsync(Action<string> log, CancellationToken token);
     IPrintSink CreateSink(Func<string, PlatformPrinter?> lookup, string spoolDirectory, Action<string> log);
+    IScannerBackend CreateScanner(string spoolDirectory, Action<string> log);
 }
 
 public sealed record AppPaths(string Data)
@@ -63,6 +64,16 @@ public sealed class SimulatedPlatform(IReadOnlyList<int> ports) : IPrinterPlatfo
     }
 
     public IPrintSink CreateSink(Func<string, PlatformPrinter?> lookup, string spoolDirectory, Action<string> log) => new FolderSink(spoolDirectory);
+
+    /// <summary>One pretend scanner that returns a tiny gray picture.</summary>
+    public IScannerBackend CreateScanner(string spoolDirectory, Action<string> log) => new FakeScanner();
+
+    private sealed class FakeScanner : IScannerBackend
+    {
+        private static readonly byte[] Gray = Convert.FromBase64String("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AN//Z");
+        public Task<IReadOnlyList<ScannerInfo>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ScannerInfo>>([new("simulated", "Simulated scanner")]);
+        public Task<ScanImage> ScanAsync(ScanOptions options, CancellationToken token) => Task.FromResult(new ScanImage(Gray, options.Dpi));
+    }
 
     private sealed class FolderSink(string folder) : IPrintSink
     {

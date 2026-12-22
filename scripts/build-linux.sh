@@ -40,7 +40,7 @@ Section: net
 Priority: optional
 Architecture: $arch
 Depends: cups-daemon | cups, libc6, libstdc++6, libgcc-s1 | libgcc1
-Recommends: cups-filters
+Recommends: cups-filters, sane-utils
 Installed-Size: $size
 Maintainer: MiniTools.Team <noreply@users.noreply.github.com>
 Homepage: https://github.com/cyberbuzzytb/Printly

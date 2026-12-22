@@ -1,5 +1,7 @@
 #!/bin/sh
 set -e
+# printly.service names these groups; systemd refuses to start it if one is missing.
+if [ "$1" = "configure" ]; then groupadd -f -r lp || true; groupadd -f -r scanner || true; fi
 if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
     systemctl enable printly.service >/dev/null 2>&1 || true

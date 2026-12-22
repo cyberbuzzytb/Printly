@@ -27,6 +27,7 @@ public sealed class PrintlyController : BackgroundService
     private readonly SemaphoreSlim refreshSignal = new(0);
     private readonly AppPaths paths;
     private readonly JobHistory history;
+    private readonly ScanDesk scans;
 
     /// <summary>Internal queue name of the built-in "Save as PDF" printer. Real queues can't use it (it routes to the folder).</summary>
     public const string SaveFolderQueue = "Printly Save as PDF";
@@ -43,6 +44,7 @@ public sealed class PrintlyController : BackgroundService
         history = new JobHistory(paths.Data);
         settings = store.Load();
         Desktop = new DesktopHandoffs(Log);
+        scans = new ScanDesk(this.platform.CreateScanner(spool, Log), () => settings.ScanEnabled);
         CleanSpool();
     }
 
@@ -172,7 +174,7 @@ public sealed class PrintlyController : BackgroundService
     {
         IPrintSink queues = platform.CreateSink(name => localPrinters.FirstOrDefault(p => p.Name == name), spool, Log);
         IPrintSink sink = new RoutingSink(queues, new FolderPrintSink(() => SaveFolderPath, Log));
-        var candidate = new PrintlyServer(() => shared, sink, HostName, Log);
+        var candidate = new PrintlyServer(() => shared, sink, HostName, Log) { Scans = scans };
         candidate.Printer.Jobs.DesktopPrint = Desktop.PrintAsync;
         candidate.Printer.Jobs.Changed += OnJobChanged;
         candidate.BonjourFaulted += ex => { error = "Bonjour advertising stopped: " + ex.Message; };
@@ -281,7 +283,8 @@ public sealed class PrintlyController : BackgroundService
             }).ToList();
             JobView[] jobs; lock (recentJobs) jobs = recentJobs.ToArray();
             return new StateView(typeof(PrintlyController).Assembly.GetName().Version?.ToString(3) ?? "", settings.SharingEnabled, server is not null,
-                HostName, server?.Port ?? 0, error, warning, printers, jobs, SaveFolderState(routes), Flips(), Desktop.Waiting);
+                HostName, server?.Port ?? 0, error, warning, printers, jobs, SaveFolderState(routes), Flips(), Desktop.Waiting,
+                settings.ScanEnabled, ScanAddresses());
         }
         finally { gate.Release(); }
     }
@@ -375,6 +378,37 @@ public sealed class PrintlyController : BackgroundService
                 ? $"Printly can't write to that folder. Folders inside a user profile (like OneDrive) need permission for the Printly service: run  icacls \"{folder}\" /grant \"*S-1-5-19:(OI)(CI)M\"  as administrator, or pick a folder under C:\\Users\\Public."
                 : $"Printly can't write to that folder ({ex.GetType().Name.Replace("Exception", "")}). Check that it exists and that the printly service user can write to it.";
         }
+    }
+
+    /// <summary>Addresses of the scan page: by name, then by number for phones that can't look up .local names.</summary>
+    private List<string> ScanAddresses()
+    {
+        if (server is not { Port: > 0 } live) return [];
+        var hosts = new List<string> { HostName };
+        try
+        {
+            hosts.AddRange(System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                .Select(n => n.GetIPProperties())
+                // Adapters with a router are the ones a phone can share; this leaves out most virtual ones.
+                .Where(p => p.GatewayAddresses.Any(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork))
+                .SelectMany(p => p.UnicastAddresses).Where(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                .Select(a => a.Address.ToString()));
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException) { }
+        return hosts.Distinct().Select(h => $"http://{h}:{live.Port}/scan").ToList();
+    }
+
+    public async Task SetScanningAsync(bool enabled)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            settings.ScanEnabled = enabled;
+            store.Save(settings);
+            Log("SETTINGS scanning=" + enabled);
+        }
+        finally { gate.Release(); }
     }
 
     public async Task SetSharingAsync(bool enabled)

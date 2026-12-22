@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-title" content="Printly scan">
+<title>Printly: scan</title>
+<style>
+  :root { --bg:#f6f5fa; --card:#fff; --text:#1d1b26; --muted:#6b6880; --line:#e6e3ef; --accent:#0e7490; --bad:#c53030; color-scheme:light dark; }
+  @media (prefers-color-scheme:dark) { :root { --bg:#14131a; --card:#1d1b26; --text:#ece9f5; --muted:#9c98ad; --line:#2d2a3a; --accent:#0e9aa7; --bad:#fc8181; } }
+  * { box-sizing:border-box; }
+  body { margin:0 auto; max-width:32em; padding:1.4em 1.1em 3em; font:17px/1.45 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+  h1 { font-size:1.4em; margin:0 0 .8em; }
+  label { display:block; font-size:.85em; color:var(--muted); margin-bottom:.8em; }
+  select { display:block; width:100%; margin-top:.3em; font:inherit; font-size:17px; padding:.65em; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:.8em; }
+  button, .button { display:block; width:100%; text-align:center; text-decoration:none; font:inherit; font-weight:600; padding:.85em; border-radius:12px; border:0; background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.55; }
+  #message { min-height:1.5em; margin:.8em 0; color:var(--muted); }
+  #message.bad { color:var(--bad); }
+  #pages { display:grid; grid-template-columns:1fr 1fr; gap:.8em; margin-bottom:1em; }
+  figure { margin:0; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  figure img { display:block; width:100%; }
+  figcaption { display:flex; justify-content:space-between; padding:.6em .7em; font-size:.85em; }
+  figcaption button { all:unset; color:var(--bad); cursor:pointer; padding:.2em; }
+  figcaption button:focus-visible { outline:2px solid var(--accent); }
+  .hint { color:var(--muted); font-size:.85em; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<h1>Scan</h1>
+<label>Scanner <select id="scanner" disabled><option>Looking for scanners…</option></select></label>
+<div class="two">
+  <label>Color <select id="color"><option value="1">Color</option><option value="0">Black &amp; white</option></select></label>
+  <label>Quality <select id="dpi"><option value="150">Fast</option><option value="300" selected>Normal</option><option value="600">Fine (slow)</option></select></label>
+</div>
+<button id="scan" disabled>Scan</button>
+<p id="message" role="status"></p>
+<div id="pages"></div>
+<div id="save" hidden>
+  <a class="button" id="pdf" target="_blank" rel="noopener">Open as PDF</a>
+  <p class="hint">To keep the PDF, open it and use your browser's Share or Download button. To save one page as a photo, touch and hold its picture. Printly forgets scans after 30 minutes.</p>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let pages = [];
+  try { pages = JSON.parse(sessionStorage.getItem("pages")) || []; } catch { }
+
+  function say(text, bad) { $("message").textContent = text; $("message").className = bad ? "bad" : ""; }
+
+  async function ask(path, method) {
+    let response;
+    try { response = await fetch(path, { method: method || "GET", headers: method ? { "X-Printly": "scan" } : {} }); }
+    catch { throw new Error("Can't reach the PC. Check that it is on and on the same Wi-Fi."); }
+    if (!response.ok) throw new Error(await response.text());
+    return response;
+  }
+
+  function render() {
+    try { sessionStorage.setItem("pages", JSON.stringify(pages)); } catch { }
+    $("pages").replaceChildren(...pages.map((id, n) => {
+      const figure = document.createElement("figure"), img = document.createElement("img"), caption = document.createElement("figcaption"),
+        name = document.createElement("span"), remove = document.createElement("button");
+      img.src = "/scan/page/" + id + ".jpg"; img.alt = "Scanned page " + (n + 1);
+      const drop = () => { pages = pages.filter(p => p !== id); render(); };
+      img.addEventListener("error", drop); // expired
+      name.textContent = "Page " + (n + 1); remove.textContent = "Remove"; remove.setAttribute("aria-label", "Remove page " + (n + 1));
+      remove.addEventListener("click", () => { ask("/scan/forget/" + id, "POST").catch(() => { }); drop(); });
+      caption.append(name, remove); figure.append(img, caption);
+      return figure;
+    }));
+    $("save").hidden = !pages.length;
+    $("pdf").href = "/scan/Scan.pdf?pages=" + pages.join(",");
+    $("scan").textContent = pages.length ? "Scan another page" : "Scan";
+  }
+
+  $("scan").addEventListener("click", async () => {
+    $("scan").disabled = true; say("Scanning… this can take a minute.");
+    try {
+      const query = new URLSearchParams({ scanner: $("scanner").value, color: $("color").value, dpi: $("dpi").value });
+      pages.push(await (await ask("/scan/start?" + query, "POST")).text());
+      render(); say("");
+    } catch (e) { say(e.message, true); }
+    $("scan").disabled = false;
+  });
+
+  (async () => {
+    render();
+    try {
+      const found = await (await ask("/scan/scanners")).json();
+      $("scanner").replaceChildren(...found.map(s => new Option(s.name, s.id)));
+      if (!found.length) { $("scanner").add(new Option("No scanner found")); say("No scanner found. Check that it is on and connected to the PC, then reload this page.", true); return; }
+      $("scanner").disabled = found.length < 2; $("scan").disabled = false;
+    } catch (e) { $("scanner").replaceChildren(new Option("No scanner")); say(e.message, true); }
+  })();
+})();
+</script>
+</body>
+</html>

@@ -29,6 +29,9 @@ public sealed class IppHttpServer : IAsyncDisposable
 
     public int Port { get; private set; }
 
+    /// <summary>Serves the scan page when set and turned on.</summary>
+    public ScanDesk? Scans { get; init; }
+
     /// <summary>Binds the first free port in <paramref name="ports"/> and starts accepting connections.</summary>
     public void Start(IReadOnlyList<int>? ports = null)
     {
@@ -144,6 +147,7 @@ public sealed class IppHttpServer : IAsyncDisposable
     private async Task<bool> HandleAsync(NetworkStream stream, HttpRequestHead head, string remote, CancellationToken token)
     {
         string shown = head.Target.Contains("/flip/", StringComparison.Ordinal) ? head.Target[..(head.Target.IndexOf("/flip/", StringComparison.Ordinal) + 6)] + "…" : head.Target;
+        if (shown.StartsWith("/scan/", StringComparison.Ordinal)) shown = "/scan/…"; // page ids are private
         log($"HTTP remote={remote} {head.Method} {shown} length={head.ContentLength?.ToString(CultureInfo.InvariantCulture) ?? "-"} chunked={head.Chunked} expect={head.ExpectContinue}");
         bool keepAlive = head.KeepAlive;
         string path = head.Target;
@@ -151,6 +155,15 @@ public sealed class IppHttpServer : IAsyncDisposable
 
         if ((path.StartsWith("/flip/", StringComparison.Ordinal) || path == "/flip" || path.StartsWith("/flip?", StringComparison.Ordinal)) && head.Method is "GET" or "HEAD" or "POST")
             return await FlipAsync(stream, head, path, keepAlive, token);
+
+        if (ScanPages.Handles(path))
+        {
+            await DrainAsync(stream, head, token);
+            var scan = await ScanPages.HandleAsync(Scans, head, path, service.HostName, log, token);
+            await WriteResponseAsync(stream, scan.Status, scan.Type, head.Method == "HEAD" ? [] : scan.Body, keepAlive, token, scan.Body.Length,
+                extraHeaders: "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\n" + scan.Extra);
+            return keepAlive;
+        }
 
         if (head.Method == "POST")
         {
@@ -313,7 +326,7 @@ public sealed class IppHttpServer : IAsyncDisposable
         var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Printly</title></head><body style=\"font-family:system-ui,sans-serif;max-width:40em;margin:2em auto;padding:0 1em\"><h1>Printly</h1><p>These printers are shared with iPhone, iPad, Android, Mac and other devices on this network:</p><ul>");
         foreach (var printer in service.Routes.Values.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
             sb.Append("<li>").Append(WebUtility.HtmlEncode(printer.Title)).Append("</li>");
-        return sb.Append("</ul></body></html>").ToString();
+        return sb.Append("</ul>").Append(Scans is { Enabled: true } ? "<p><a href=\"/scan\">Scan a page</a></p>" : "").Append("</body></html>").ToString();
     }
 
     public static async Task DrainAsync(Stream stream, HttpRequestHead head, CancellationToken token)

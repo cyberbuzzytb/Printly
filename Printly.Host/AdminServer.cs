@@ -108,6 +108,10 @@ public sealed class AdminServer(PrintlyController controller, AppPaths paths) : 
                     var sharing = JsonSerializer.Deserialize(body, PrintlyJson.Default.SharingRequest) ?? throw new JsonException();
                     await controller.SetSharingAsync(sharing.Enabled);
                     return (204, "text/plain", []);
+                case ("POST", "/api/scan"):
+                    var scan = JsonSerializer.Deserialize(body, PrintlyJson.Default.SharingRequest) ?? throw new JsonException();
+                    await controller.SetScanningAsync(scan.Enabled);
+                    return (204, "text/plain", []);
                 case ("POST", "/api/printer"):
                     var update = JsonSerializer.Deserialize(body, PrintlyJson.Default.PrinterUpdate) ?? throw new JsonException();
                     string? problem = await controller.UpdatePrinterAsync(update);

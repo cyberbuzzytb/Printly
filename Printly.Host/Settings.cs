@@ -44,6 +44,8 @@ public sealed class ServiceSettings
     public bool SharingEnabled { get; set; } = true;
     public List<PrinterSettings> Printers { get; set; } = [];
     public SaveFolderSettings SaveFolder { get; set; } = new();
+    /// <summary>Let phones on the network scan from this PC's scanner. Off until the owner turns it on.</summary>
+    public bool ScanEnabled { get; set; }
 }
 
 /// <summary>Settings in %ProgramData%\Printly, written atomically so a crash never leaves a half file.</summary>
@@ -105,7 +107,7 @@ public sealed record JobView(int Id, string Printer, string Name, string User, s
 public sealed record StateView(
     string Version, bool SharingEnabled, bool Running, string Host, int Port, string? Error, string? Warning,
     IReadOnlyList<PrinterView> Printers, IReadOnlyList<JobView> Jobs, SaveFolderView SaveFolder, IReadOnlyList<FlipView> Flips,
-    IReadOnlyList<string>? Handoffs = null);
+    IReadOnlyList<string>? Handoffs = null, bool ScanEnabled = false, IReadOnlyList<string>? ScanAddresses = null);
 
 public sealed record SharingRequest(bool Enabled);
 

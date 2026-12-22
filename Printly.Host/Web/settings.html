@@ -59,6 +59,8 @@
   <div id="banners"></div>
   <div class="row" style="margin:0 4px 10px"><span class="sub" id="hostLine"></span><span class="spacer"></span><button id="refresh">Refresh printers</button></div>
   <div id="printers"></div>
+  <h2>Scan to your phone</h2>
+  <div id="scanning"></div>
   <h2>Save to this PC</h2>
   <div id="saveFolder"></div>
   <div class="row" style="margin:28px 4px 10px"><h2 style="margin:0">Recent jobs</h2><span class="spacer"></span><button id="history">Download history (CSV)</button><button id="clearHistory">Clear history</button></div>
@@ -103,6 +105,22 @@
     const t = el("input", { type: "text", value: value || "", placeholder: placeholder || "", maxLength: maxLength || 100 });
     t.addEventListener("change", () => onChange(t.value));
     return t;
+  }
+
+  function renderScanning(s) {
+    const toggle = el("input", { type: "checkbox", checked: s.scanEnabled, ariaLabel: "Let phones scan" });
+    toggle.addEventListener("change", async () => { try { await api("/api/scan", { enabled: toggle.checked }); toast("Saved"); } catch (e) { toast(e.message); } load(); });
+    const card = el("div", { className: "card" + (s.scanEnabled ? "" : " muted-card") },
+      el("div", { className: "row" },
+        el("div", { style: "flex:1; min-width:0" }, el("div", { className: "name", textContent: "Scan page" }),
+          el("div", { className: "sub", textContent: "A web page your phone opens to scan with the scanner on this PC, then save a PDF or photo. No app needed. Anyone on your Wi-Fi can use it while it is on." })),
+        el("label", { className: "switch" }, toggle, el("span"))));
+    if (s.scanEnabled) {
+      const [byName, ...byNumber] = s.scanAddresses || [];
+      card.append(el("div", { style: "margin-top:12px", textContent: byName ? "On your phone, open " + byName : "Turn sharing on to use the scan page." }));
+      if (byNumber.length) card.append(el("div", { className: "sub", textContent: "If that doesn't open, try " + byNumber.join(" or ") }));
+    }
+    return card;
   }
 
   async function updateSaveFolder(change) {
@@ -221,7 +239,7 @@
         card.append(el("label", { className: "row sub", style: "margin-top:12px; gap:8px" }, allow,
           p.driverFlipGuide ? "Offer two-sided printing to phones, using the printer driver's own two-sided printing" : "Use this printer's own two-sided printing (turn off if it only pretends and asks you to flip pages)"));
       }
-      card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "Paper size, color, sides, quality and copies are defaults: choices made on the phone win. Pages per sheet and always black and white apply to every job." }));
+      card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "Paper size, color, sides, quality and copies are defaults: choices made on the phone win. Pages per sheet and always black and white apply to every job, and the phone's preview doesn't show them. If you choose pages per sheet on the phone, keep it at 1 here, or pages get combined twice." }));
     }
     return card;
   }
@@ -246,6 +264,7 @@
     }
     const list = $("printers"); list.replaceChildren(...s.printers.map(renderPrinter));
     if (!s.printers.length) list.append(el("div", { className: "card sub", textContent: "Windows has no printers installed for all users. Add a printer in Windows Settings, then select Refresh printers." }));
+    $("scanning").replaceChildren(renderScanning(s));
     $("saveFolder").replaceChildren(renderSaveFolder(s.saveFolder));
     const jobs = $("jobs"); jobs.replaceChildren();
     for (const j of s.jobs) jobs.append(el("tr", {},

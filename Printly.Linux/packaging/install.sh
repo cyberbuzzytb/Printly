@@ -7,6 +7,8 @@ install -d /usr/lib/printly
 install -m 0755 "$here/printly" /usr/lib/printly/printly
 ln -sf /usr/lib/printly/printly /usr/bin/printly
 install -m 0644 "$here/printly.service" /etc/systemd/system/printly.service
+# printly.service names these groups; systemd refuses to start it if one is missing.
+groupadd -f -r lp; groupadd -f -r scanner
 systemctl daemon-reload
 systemctl enable --now printly.service
 echo "Printly is running. Open its settings with:  sudo printly settings"

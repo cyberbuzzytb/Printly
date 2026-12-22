@@ -26,6 +26,10 @@ New physical printers are shared automatically the first time Printly sees them;
 
 The **Save as PDF** printer saves phone prints to `/var/lib/printly/Saved` by default. The service runs as a sandboxed system user that can only write inside `/var/lib/printly`, so to use another folder, add it with `sudo systemctl edit printly` (`[Service]` then `ReadWritePaths=/srv/scans`) and make it writable by the service, for example with a shared group.
 
+## Scanning
+
+Turn on **Scan page** in settings, then open the address it shows on your phone. Printly scans with SANE: install `sane-utils` and check that `scanimage -L` lists your scanner. The service can use USB scanners that belong to the `scanner` or `lp` group, which is the usual setup; if yours belongs to another group, add it with `sudo systemctl edit printly` (`[Service]` then `SupplementaryGroups=yourgroup`).
+
 ## Notes
 
 - **Ports:** CUPS normally uses port 631, so Printly listens on 8631 (or 8632, 18631). Bonjour uses UDP 5353. With ufw: `sudo ufw allow 5353/udp && sudo ufw allow 8631:8632/tcp`.
