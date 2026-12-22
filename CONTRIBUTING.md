@@ -11,7 +11,7 @@ Open an issue with:
 - the printer model;
 - what you expected and what happened.
 
-On Windows, the settings page has **Copy diagnostics**; paste that report into the issue. It contains no document contents. For security problems, follow [SECURITY.md](SECURITY.md) instead.
+On Windows, the settings page has **Copy problem report**; paste that report into the issue. It contains no document contents. For security problems, follow [SECURITY.md](SECURITY.md) instead.
 
 ## Changing the code
 
