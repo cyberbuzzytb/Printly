@@ -46,7 +46,10 @@ internal sealed class CupsPlatform : IPrinterPlatform
             int type = group.Attributes.FirstOrDefault(a => a.Name == "printer-type")?.Int ?? 0;
             int state = group.Attributes.FirstOrDefault(a => a.Name == "printer-state")?.Int ?? 3;
             string device = Get("device-uri") ?? "";
-            var media = All("media-supported").Where(m => MediaCatalog.Find(m) is not null).Distinct().ToArray();
+            var media = All("media-supported").Where(m => MediaCatalog.FindKnown(m) is not null).Distinct().ToArray();
+            // Label and receipt printers: offer the driver's own sizes, since few or none are well known.
+            if (media.Length < MediaCatalog.FewKnownSizes)
+                media = media.Concat(All("media-supported").Where(m => MediaCatalog.Find(m) is not null).Take(MediaCatalog.MaxOwnSizes)).Distinct().ToArray();
             var formats = All("document-format-supported").ToHashSet(StringComparer.OrdinalIgnoreCase);
             string defaultMedia = Get("media-default") is { } d && media.Contains(d) ? d : media.FirstOrDefault() ?? MediaCatalog.FallbackPwg;
             result.Add(new PlatformPrinter(
@@ -124,12 +127,14 @@ internal sealed class CupsPlatform : IPrinterPlatform
                 user: job.UserName);
             var attrs = request.Group(IppTag.JobGroup)
                 .Add("copies", Int(job.Options.Copies))
-                .Add("sides", Str(IppTag.Keyword, job.Options.Pass == DuplexPass.All ? job.Options.Sides : "one-sided"))
+                .Add("sides", Str(IppTag.Keyword, job.Options.Pass == DuplexPass.All ? job.Options.SheetSides() : "one-sided"))
                 .Add("print-color-mode", Str(IppTag.Keyword, job.Options.ColorMode))
                 .Add("print-quality", Int(job.Options.Quality, IppTag.Enum))
                 .Add("print-scaling", Str(IppTag.Keyword, job.Options.Scaling is "auto-fit" ? "auto" : job.Options.Scaling));
             if (printer.Media.Contains(job.Options.Media)) attrs.Add("media", Str(IppTag.Keyword, job.Options.Media));
             if (job.Options.Orientation is int orientation) attrs.Add("orientation-requested", Int(orientation, IppTag.Enum));
+            if (job.Options.PagesPerSheet > 1) attrs.Add("number-up", Int(job.Options.PagesPerSheet));
+            if (job.Options.PrintsLastPageFirst()) attrs.Add("outputorder", Str(IppTag.Name, "reverse"));
             // Two-sided by hand: CUPS's own filters pick odd or even pages and the order (cups-filters page-set/outputorder).
             if (job.Options.Pass == DuplexPass.Fronts) attrs.Add("page-set", Str(IppTag.Name, "odd"));
             if (job.Options.Pass == DuplexPass.Backs)

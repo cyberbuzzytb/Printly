@@ -416,6 +416,7 @@ public static class AirPrintTxt
         var urf = string.Join(',', IppPrinterService.UrfCapabilities(printer));
         // CUPS printer-type bits: 0x4 black, 0x8 color, 0x10 duplex, 0x1000 small media.
         int type = 0x0004 | 0x1000 | (printer.IsColor ? 0x0008 : 0) | (printer.IsDuplex ? 0x0010 : 0);
+        bool a3 = printer.SupportedMedia.Contains("iso_a3_297x420mm") || printer.SupportedMedia.Contains("na_ledger_11x17in");
         bool legal = printer.SupportedMedia.Contains("na_legal_8.5x14in");
         return [
             "txtvers=1",
@@ -435,7 +436,7 @@ public static class AirPrintTxt
             "Collate=T",
             "Transparent=T",
             "Binary=T",
-            "PaperMax=" + (legal ? "legal-A4" : "<legal-A4"),
+            "PaperMax=" + (a3 ? "tabloid-A3" : legal ? "legal-A4" : "<legal-A4"),
             "kind=document,photo",
             "printer-state=3",
             "printer-type=0x" + type.ToString("X", CultureInfo.InvariantCulture),

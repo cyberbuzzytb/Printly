@@ -170,6 +170,16 @@
         c.addEventListener("change", () => update(p.name, change(c.checked)));
         return el("label", { className: "row sub", style: "margin-top:10px; gap:8px" }, c, label);
       };
+      card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "These are defaults. Choices made on the phone win." }));
+      card.append(el("div", { className: "sub", style: "margin-top:14px", textContent: "Extra printers on your phone. Each one prints here with one thing already chosen:" }));
+      card.append(el("div", { style: "margin-left:24px" },
+        p.isColor ? check(p.extraMonochrome, "Always black and white (B&W), to save color ink", v => ({ extraMonochrome: v })) : "",
+        check(p.extraTwoPerSheet, "2 pages on each side of the sheet", v => ({ extraTwoPerSheet: v })),
+        check(p.extraFourPerSheet, "4 pages on each side of the sheet", v => ({ extraFourPerSheet: v }))));
+      card.append(check(p.reverseOrder, "Print the last page first (if your pages come out in the wrong order). Not used for two-sided printing by hand.", v => ({ reverseOrder: v })));
+      card.append(el("div", { className: "grid" },
+        field("Ink care page (stops ink drying out)", select([[0, "Off"], [7, "After 7 days without printing"], [14, "After 14 days without printing"], [30, "After 30 days without printing"]], p.inkCareDays, v => update(p.name, { inkCareDays: Number(v) })))));
+      if (p.inkCareDays) card.append(el("div", { className: "sub", style: "margin-top:6px", textContent: "Prints one page with thin strips of ink between 9 AM and 8 PM, while this PC is on and sharing. " + (p.isColor ? "Printing in color" : "Printing anything") + " restarts the count." }));
       if (p.driverFlipGuide) {
         card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "Two-sided (alpha, experimental): this printer's driver guides you through flipping the pages itself. Printly prints two-sided jobs from your desktop, so the driver's window with its flip picture appears on this PC's screen (or the printer asks you to press its button), just like printing from a Windows app. Someone has to be signed in to this PC." }));
       }
@@ -188,7 +198,6 @@
         card.append(el("label", { className: "row sub", style: "margin-top:12px; gap:8px" }, allow,
           p.driverFlipGuide ? "Offer two-sided printing to phones, using the printer driver's own two-sided printing" : "Use this printer's own two-sided printing (turn off if it only pretends and asks you to flip pages)"));
       }
-      card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "These are defaults. Choices made on the phone win." }));
     }
     return card;
   }

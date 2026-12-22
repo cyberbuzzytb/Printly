@@ -21,12 +21,12 @@ public static class PwgRasterDecoder
     public static IEnumerable<RasterPage> Decode(byte[] input, RasterLimits limits, CancellationToken token)
     {
         if (input.Length < 4 || !IsPwgRaster(input)) throw new InvalidDataException("The PWG Raster document header is invalid.");
-        return DecodePages(input, limits, token);
+        return DecodePages(input, 4, limits, token);
     }
 
-    private static IEnumerable<RasterPage> DecodePages(byte[] input, RasterLimits limits, CancellationToken token)
+    internal static IEnumerable<RasterPage> DecodePages(byte[] input, int position, RasterLimits limits, CancellationToken token)
     {
-        int position = 4, count = 0;
+        int count = 0;
         long totalPixels = 0;
         while (position < input.Length)
         {
@@ -57,7 +57,7 @@ public static class PwgRasterDecoder
             var pixels = UrfDecoder.DecodeRows(input, ref position, (int)width, (int)height, bytesPerPixel, black ? (byte)0x00 : (byte)0xFF, token);
             if (black) for (int i = 0; i < pixels.Length; i++) pixels[i] = (byte)~pixels[i];
             count++;
-            yield return new RasterPage((int)width, (int)height, xDpi is >= 72 and <= 1200 ? (int)xDpi : 300, rgb ? RasterFormat.Rgb24 : RasterFormat.Gray8, pixels);
+            yield return new RasterPage((int)width, (int)height, xDpi is >= 72 and <= 1200 ? (int)xDpi : 300, rgb ? RasterFormat.Rgb24 : RasterFormat.Gray8, pixels) { Offset = start };
         }
         if (count == 0) throw new InvalidDataException("The PWG Raster document contains no pages.");
     }
@@ -68,6 +68,10 @@ public static class RasterDecoder
 {
     public static IEnumerable<RasterPage> Decode(byte[] input, RasterLimits limits, CancellationToken token) =>
         PwgRasterDecoder.IsPwgRaster(input) ? PwgRasterDecoder.Decode(input, limits, token) : UrfDecoder.Decode(input, limits, token);
+
+    /// <summary>Decodes one page of an already validated document, given its <see cref="RasterPage.Offset"/>.</summary>
+    public static RasterPage DecodeAt(byte[] input, int offset, RasterLimits limits, CancellationToken token) =>
+        (PwgRasterDecoder.IsPwgRaster(input) ? PwgRasterDecoder.DecodePages(input, offset, limits, token) : UrfDecoder.DecodePages(input, offset, 0, limits, token)).First();
 
     /// <summary>True for the MIME types handled as raster pages.</summary>
     public static bool IsRasterFormat(string format) => format is "image/urf" or "image/pwg-raster";

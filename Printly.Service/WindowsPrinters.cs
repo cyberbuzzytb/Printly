@@ -83,6 +83,7 @@ internal static class WindowsPrinters
     private static Dictionary<string, short> PaperMap(string name, string port)
     {
         var map = new Dictionary<string, short>(StringComparer.Ordinal);
+        var own = new List<(string Pwg, short Id)>();
         int count = Winspool.DeviceCapabilities(name, port, Winspool.DC_PAPERS, 0, 0);
         if (count <= 0 || count > 4096) return map;
         nint ids = Marshal.AllocHGlobal(count * 2);
@@ -97,7 +98,11 @@ internal static class WindowsPrinters
                 int widthTenthsMm = Marshal.ReadInt32(sizes, i * 8), heightTenthsMm = Marshal.ReadInt32(sizes, i * 8 + 4);
                 var media = MediaCatalog.FindByDimensions(widthTenthsMm * 10, heightTenthsMm * 10);
                 if (media is not null) map.TryAdd(media.Pwg, id);
+                else if (widthTenthsMm is >= 50 and <= 20_000 && heightTenthsMm is >= 50 and <= 20_000) own.Add((MediaCatalog.Custom(widthTenthsMm * 10, heightTenthsMm * 10).Pwg, id));
             }
+            // Label and receipt printers: offer the driver's own sizes, since few or none are well known.
+            if (map.Count < MediaCatalog.FewKnownSizes)
+                foreach (var (pwg, id) in own.Take(MediaCatalog.MaxOwnSizes)) map.TryAdd(pwg, id);
         }
         finally { Marshal.FreeHGlobal(ids); Marshal.FreeHGlobal(sizes); }
         return map;

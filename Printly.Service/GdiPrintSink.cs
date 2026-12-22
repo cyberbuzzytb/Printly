@@ -41,13 +41,16 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 3 or 6 => false,
                 _ => document.FirstPageIsLandscape,
             };
+            int perSheet = job.Options.PagesPerSheet is 2 or 4 ? job.Options.PagesPerSheet : 1;
+            landscape = SheetPlan.SheetIsLandscape(landscape, perSheet);
+            string sheetSides = job.Options.SheetSides();
             int copies = Math.Clamp(job.Options.Copies, 1, 99);
             bool byHand = job.Options.Pass != DuplexPass.All;
             int driverMaxCopies = Winspool.DeviceCapabilities(printer.Name, null, Winspool.DC_COPIES, 0, 0);
             // Two-sided by hand interleaves copies itself so each copy starts on a fresh sheet.
             bool driverCopies = !byHand && (copies == 1 || driverMaxCopies >= copies);
             var paperIds = printer.Native as IReadOnlyDictionary<string, short> ?? new Dictionary<string, short>();
-            var ticket = byHand ? job.Options with { Sides = "one-sided", Copies = 1 } : job.Options;
+            var ticket = byHand ? job.Options with { Sides = "one-sided", Copies = 1 } : job.Options with { Sides = sheetSides };
             nint devMode = DevMode.ForJob(printer.Name, ticket, paperIds, landscape, driverCopies);
             nint hdc = 0;
             nint docName = Marshal.StringToHGlobalUni(job.JobName.Length > 0 ? job.JobName : "Printly job");
@@ -67,19 +70,28 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 var selected = Enumerable.Range(1, document.PageCount).Where(p => PageRange.Includes(ranges, p)).ToList();
                 if (selected.Count == 0)
                     throw new InvalidDataException($"The selected pages ({PageRange.Describe(ranges)}) are not in this {document.PageCount}-page document.");
-                var plan = ManualDuplexPlan.Pages(selected, driverCopies ? 1 : copies, job.Options.Pass, job.Options.BacksReversed);
-                if (job.Options.Pass == DuplexPass.Fronts) job.Report.BackSides = ManualDuplexPlan.BackSides(selected, copies);
+                // From here on the plan counts sheet sides; each side holds one or more pages.
+                var sides = SheetPlan.Sides(selected, perSheet);
+                var sideNumbers = Enumerable.Range(1, sides.Count).ToList();
+                int planCopies = driverCopies ? 1 : copies;
+                var plan = job.Options.PrintsLastPageFirst()
+                    ? Enumerable.Repeat(SheetPlan.LastFirst(sides.Count, job.Options.Sides != "one-sided"), planCopies).SelectMany(p => p).ToList()
+                    : ManualDuplexPlan.Pages(sideNumbers, planCopies, job.Options.Pass, job.Options.BacksReversed);
+                if (job.Options.Pass == DuplexPass.Fronts) job.Report.BackSides = ManualDuplexPlan.BackSides(sideNumbers, copies);
+                var cells = area.Cells(SheetPlan.Grid(perSheet, area.PaperWidth > area.PaperHeight));
                 // Backs are turned 180° when the owner asked for it, or for short-edge binding (the flip is always the same by hand).
-                bool rotate = job.Options.Pass == DuplexPass.Backs && (job.Options.BacksRotated ^ (job.Options.Sides == "two-sided-short-edge"));
-                foreach (int? page in plan)
+                bool rotate = job.Options.Pass == DuplexPass.Backs && (job.Options.BacksRotated ^ (sheetSides == "two-sided-short-edge"));
+                foreach (int? side in plan)
                 {
                     token.ThrowIfCancellationRequested();
                     if (Gdi.StartPage(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "The printer driver refused a new page.");
-                    if (page is int number)
+                    if (side is int number)
                     {
                         int saved = rotate ? Gdi.SaveDC(hdc) : 0;
                         if (rotate) RotateHalfTurn(hdc, area);
-                        document.DrawPage(number - 1, hdc, area, job.Options.Scaling);
+                        int[] pages = sides[number - 1];
+                        // Small copies always fit their cell; "actual size" and "fill" only make sense for a whole sheet.
+                        for (int i = 0; i < pages.Length; i++) document.DrawPage(pages[i] - 1, hdc, cells[i], perSheet == 1 ? job.Options.Scaling : "fit");
                         if (rotate) Gdi.RestoreDC(hdc, saved);
                     }
                     if (Gdi.EndPage(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "The printer driver could not finish a page.");
@@ -88,7 +100,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 if (Gdi.EndDoc(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not finish the print job.");
                 started = false;
                 if (job.Report.WaitUntilPrinted) job.Report.Printed = SpoolerWatch.WaitUntilPrinted(printer.Name, (uint)spoolerJob, job.Report.Status, log, token);
-                log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} pages-selected={PageRange.Describe(ranges)} pass={job.Options.Pass} rotated={rotate} confirmed={job.Report.Printed}");
+                log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} pages-selected={PageRange.Describe(ranges)} pass={job.Options.Pass} perSheet={perSheet} lastFirst={job.Options.PrintsLastPageFirst()} rotated={rotate} confirmed={job.Report.Printed}");
             }
             finally
             {
@@ -112,6 +124,22 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
     /// <summary>Device geometry in device pixels; (0,0) is the top-left of the printable area.</summary>
     private readonly record struct PrintableArea(int Width, int Height, int PaperWidth, int PaperHeight, int OffsetX, int OffsetY, int DpiX, int DpiY)
     {
+        /// <summary>Where this area starts on the page; not zero for the cells of a sheet that holds several pages.</summary>
+        public int Left { get; init; }
+        public int Top { get; init; }
+
+        /// <summary>Splits the printable area into equal cells, left to right then top to bottom, with a small gap between them.</summary>
+        public PrintableArea[] Cells((int Columns, int Rows) grid)
+        {
+            if (grid == (1, 1)) return [this];
+            int gapX = DpiX / 8, gapY = DpiY / 8;
+            int w = Math.Max(1, (Width - gapX * (grid.Columns - 1)) / grid.Columns), h = Math.Max(1, (Height - gapY * (grid.Rows - 1)) / grid.Rows);
+            var cells = new PrintableArea[grid.Columns * grid.Rows];
+            for (int i = 0; i < cells.Length; i++)
+                cells[i] = new PrintableArea(w, h, w, h, 0, 0, DpiX, DpiY) { Left = i % grid.Columns * (w + gapX), Top = i / grid.Columns * (h + gapY) };
+            return cells;
+        }
+
         public static PrintableArea Of(nint hdc) => new(
             Gdi.GetDeviceCaps(hdc, Gdi.HORZRES), Gdi.GetDeviceCaps(hdc, Gdi.VERTRES),
             Gdi.GetDeviceCaps(hdc, Gdi.PHYSICALWIDTH), Gdi.GetDeviceCaps(hdc, Gdi.PHYSICALHEIGHT),
@@ -125,11 +153,11 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
         /// </summary>
         public (int X, int Y, int W, int H) Place(double widthInches, double heightInches, string scaling)
         {
-            if (widthInches <= 0 || heightInches <= 0) return (0, 0, Width, Height);
+            if (widthInches <= 0 || heightInches <= 0) return (Left, Top, Width, Height);
             double paperW = PaperWidth / (double)DpiX, paperH = PaperHeight / (double)DpiY;
             bool samePaper = Math.Abs(widthInches - paperW) / paperW < 0.02 && Math.Abs(heightInches - paperH) / paperH < 0.02;
             if (samePaper && scaling is "auto" or "auto-fit" or "none")
-                return (-OffsetX, -OffsetY, PaperWidth, PaperHeight);
+                return (Left - OffsetX, Top - OffsetY, PaperWidth, PaperHeight);
             double contentW = widthInches * DpiX, contentH = heightInches * DpiY;
             double scale = scaling switch
             {
@@ -139,7 +167,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 _ => Math.Min(Width / contentW, Height / contentH),
             };
             int w = Math.Max(1, (int)Math.Round(contentW * scale)), h = Math.Max(1, (int)Math.Round(contentH * scale));
-            return ((Width - w) / 2, (Height - h) / 2, w, h);
+            return (Left + (Width - w) / 2, Top + (Height - h) / 2, w, h);
         }
     }
 
@@ -204,7 +232,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 if (rotate == 1) (w, h) = (h, w);
                 var (x, y, dw, dh) = area.Place(w, h, scaling);
                 int saved = Gdi.SaveDC(hdc);
-                Gdi.IntersectClipRect(hdc, 0, 0, area.Width, area.Height);
+                Gdi.IntersectClipRect(hdc, area.Left, area.Top, area.Left + area.Width, area.Top + area.Height);
                 Pdfium.FPDF_RenderPage(hdc, page, x, y, dw, dh, rotate, Pdfium.FPDF_ANNOT | Pdfium.FPDF_PRINTING);
                 Gdi.RestoreDC(hdc, saved);
             }
@@ -226,39 +254,24 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
         private static readonly RasterLimits Limits = new(MaxPages: 500, MaxPixels: 1_500_000_000);
         private readonly byte[] bytes;
         private readonly CancellationToken token;
-        private IEnumerator<RasterPage>? pages;
-        public int PageCount { get; }
+        private readonly List<int> offsets = [];
+        public int PageCount => offsets.Count;
         public bool FirstPageIsLandscape { get; }
 
         public RasterDocument(byte[] bytes, CancellationToken token)
         {
             this.bytes = bytes; this.token = token;
             // Validate the whole stream before any paper is used, holding only one page in memory at a time.
-            int count = 0;
             foreach (var page in RasterDecoder.Decode(bytes, Limits, token))
             {
-                if (count++ == 0) FirstPageIsLandscape = page.Width > page.Height;
+                if (offsets.Count == 0) FirstPageIsLandscape = page.Width > page.Height;
+                offsets.Add(page.Offset);
             }
-            PageCount = count;
-        }
-
-        private int position = -1;
-
-        /// <summary>Pages decode as a stream; going backwards (reversed backs, copies) restarts from the top.</summary>
-        private RasterPage Next(int index)
-        {
-            if (pages is null || index <= position) { pages?.Dispose(); pages = RasterDecoder.Decode(bytes, Limits, token).GetEnumerator(); position = -1; }
-            while (position < index)
-            {
-                if (!pages.MoveNext()) throw new InvalidDataException("The raster document ended early.");
-                position++;
-            }
-            return pages.Current;
         }
 
         public unsafe void DrawPage(int index, nint hdc, PrintableArea area, string scaling)
         {
-            var page = Next(index);
+            var page = RasterDecoder.DecodeAt(bytes, offsets[index], Limits, token); // any order: copies, backs, last page first
             bool gray = page.Format == RasterFormat.Gray8;
             int bytesPerPixel = gray ? 1 : 3;
             int stride = (page.Width * bytesPerPixel + 3) & ~3;
@@ -291,7 +304,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
             }
         }
 
-        public void Dispose() => pages?.Dispose();
+        public void Dispose() { }
     }
 
     private sealed class ImageDocument : IDocument

@@ -7,6 +7,8 @@ public enum RasterFormat { Gray8, Rgb24 }
 /// <summary>A decoded page: tightly packed rows, top to bottom.</summary>
 public sealed record RasterPage(int Width, int Height, int Dpi, RasterFormat Format, byte[] Pixels)
 {
+    /// <summary>Where this page starts in the document, for <see cref="RasterDecoder.DecodeAt"/>.</summary>
+    public int Offset { get; init; }
     public int Stride => Width * (Format == RasterFormat.Gray8 ? 1 : 3);
 }
 
@@ -26,18 +28,19 @@ public static class UrfDecoder
             throw new InvalidDataException("The Apple Raster document header is invalid.");
         uint declaredPages = BinaryPrimitives.ReadUInt32BigEndian(input.AsSpan(8, 4));
         if (declaredPages > limits.MaxPages) throw new InvalidDataException($"The Apple Raster document declares {declaredPages} pages; the limit is {limits.MaxPages}.");
-        return DecodePages(input, declaredPages, limits, token);
+        return DecodePages(input, 12, declaredPages, limits, token);
     }
 
-    private static IEnumerable<RasterPage> DecodePages(byte[] input, uint declaredPages, RasterLimits limits, CancellationToken token)
+    internal static IEnumerable<RasterPage> DecodePages(byte[] input, int position, uint declaredPages, RasterLimits limits, CancellationToken token)
     {
-        int position = 12, count = 0;
+        int count = 0;
         long totalPixels = 0;
         while (position < input.Length && (declaredPages == 0 || count < declaredPages))
         {
             token.ThrowIfCancellationRequested();
             if (count >= limits.MaxPages) throw new InvalidDataException($"The Apple Raster document exceeds the {limits.MaxPages}-page limit.");
             if (position + PageHeaderBytes > input.Length) throw new InvalidDataException("The Apple Raster page header is truncated.");
+            int offset = position;
             byte bpp = input[position];
             byte colorSpace = input[position + 1];
             int width = checked((int)Math.Min(int.MaxValue, BinaryPrimitives.ReadUInt32BigEndian(input.AsSpan(position + 12, 4))));
@@ -54,7 +57,7 @@ public static class UrfDecoder
             var packed = DecodeRows(input, ref position, width, height, bytesPerPixel, 0xFF, token);
             // Pixels are stored in R,G,B order (8 bpp: luminance, 0 = black). Colour space byte is informational here.
             _ = colorSpace;
-            var page = new RasterPage(width, height, Dpi(dpi), bytesPerPixel == 1 ? RasterFormat.Gray8 : RasterFormat.Rgb24, packed);
+            var page = new RasterPage(width, height, Dpi(dpi), bytesPerPixel == 1 ? RasterFormat.Gray8 : RasterFormat.Rgb24, packed) { Offset = offset };
             count++;
             yield return page;
         }

@@ -150,7 +150,7 @@ public sealed class IppPrinterService
                     if (status != IppStatus.Ok) return status;
                     var options = ParseOptions(request, printer, response, out bool substituted);
                     if (IsPclm(request)) options = options with { PageRanges = null };
-                    var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: false);
+                    var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: false, printer.Queue);
                     job.SetDocument(format, document.ToArray());
                     Jobs.Enqueue(job);
                     WriteJob(response.Group(IppTag.JobGroup), job, printer, host, ["job-id", "job-uri", "job-state", "job-state-reasons", "job-state-message"]);
@@ -159,7 +159,7 @@ public sealed class IppPrinterService
             case IppOperation.CreateJob:
                 {
                     var options = ParseOptions(request, printer, response, out bool substituted);
-                    var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: true);
+                    var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: true, printer.Queue);
                     WriteJob(response.Group(IppTag.JobGroup), job, printer, host, ["job-id", "job-uri", "job-state", "job-state-reasons", "job-state-message"]);
                     return substituted ? IppStatus.OkIgnoredOrSubstituted : IppStatus.Ok;
                 }
@@ -303,7 +303,7 @@ public sealed class IppPrinterService
             var size = mc.Member("media-size")?.First?.Members;
             int? x = size?.FirstOrDefault(a => a.Name == "x-dimension")?.Int, y = size?.FirstOrDefault(a => a.Name == "y-dimension")?.Int;
             string? sizeName = mc.Member("media-size-name")?.String ?? mc.Member("media-key")?.String;
-            MediaSize? match = x is int w && y is int h ? MediaCatalog.FindByDimensions(w, h) : MediaCatalog.Find(sizeName);
+            MediaSize? match = x is int w && y is int h ? MediaCatalog.Match(printer.SupportedMedia, w, h) : MediaCatalog.Find(sizeName);
             if (match is not null && printer.SupportedMedia.Contains(match.Pwg)) media = match.Pwg;
             else if (sizeName is not null && printer.SupportedMedia.Contains(sizeName)) media = sizeName;
             else if (x is not null || sizeName is not null) Unsupported(mc);
@@ -332,7 +332,8 @@ public sealed class IppPrinterService
 
         substituted = changed;
         return new PrintOptions(copies, sides, color, media, orientation, quality, scaling, ranges,
-            ManualDuplex: printer.ManualDuplex, BacksReversed: printer.BacksReversed, BacksRotated: printer.BacksRotated, DriverFlipGuide: printer.DriverFlipGuide);
+            ManualDuplex: printer.ManualDuplex, BacksReversed: printer.BacksReversed, BacksRotated: printer.BacksRotated, DriverFlipGuide: printer.DriverFlipGuide,
+            PagesPerSheet: printer.PagesPerSheet, ReverseOrder: printer.ReverseOrder);
     }
 
     private static void UnsupportedValue(IppMessage response, string name, IppValue value) => response.Group(IppTag.UnsupportedGroup).Add(name, value);
