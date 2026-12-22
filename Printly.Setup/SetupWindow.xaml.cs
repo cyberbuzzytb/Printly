@@ -212,6 +212,9 @@ public partial class SetupWindow : Window
     {
         foreach (var process in Process.GetProcessesByName("PrintlyTray"))
             try { process.Kill(); process.WaitForExit(3000); } catch { }
+        // Desktop helpers (scanning, driver-guided printing) use the service's program file and would keep it locked. The service itself is in session 0.
+        foreach (var process in Process.GetProcessesByName("PrintlyService"))
+            try { if (process.SessionId != 0) { process.Kill(); process.WaitForExit(3000); } } catch { }
     }
 
     private static bool ServiceExists() => Run(Path.Combine(Environment.SystemDirectory, "sc.exe"), $"query {ServiceName}", allowFailure: true).ExitCode == 0;
