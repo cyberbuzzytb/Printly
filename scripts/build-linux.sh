@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds Printly for Linux: a .deb (Debian, Ubuntu, Raspberry Pi OS) and a generic .tar.gz per architecture.
-# Needs the .NET 9 SDK (or newer) and dpkg-deb. Outputs go to publish/.
+# Needs the .NET 9 SDK (or newer), gpg and dpkg-deb. Outputs go to publish/.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$root/Printly.Linux/Printly.Linux.csproj" | head -1)
@@ -32,6 +32,7 @@ for rid in linux-x64 linux-arm64; do
     install -m 0644 "$root/LICENSE" "$pkg/usr/share/doc/printly/copyright"
     install -m 0644 "$root/docs/linux.md" "$pkg/usr/share/doc/printly/README.md"
     install -m 0755 "$root/Printly.Linux/packaging/postinst" "$root/Printly.Linux/packaging/prerm" "$root/Printly.Linux/packaging/postrm" "$pkg/DEBIAN/"
+    "$root/scripts/add-apt-source.sh" "$pkg" "$arch"
     size=$(du -sk "$pkg" | cut -f1)
     cat > "$pkg/DEBIAN/control" <<CONTROL
 Package: printly

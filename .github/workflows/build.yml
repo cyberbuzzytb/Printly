@@ -120,6 +120,10 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y ./publish/printly_*_amd64.deb
           printly --version
+      - name: Install, update and remove with apt on Debian and Ubuntu
+        run: |
+          sudo apt-get install -y apt-utils
+          ./tests/linux/apt.sh publish debian:12 debian:13 ubuntu:22.04 ubuntu:24.04
       - uses: actions/upload-artifact@v4
         with:
           name: printly-linux

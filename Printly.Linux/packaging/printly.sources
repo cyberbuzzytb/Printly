@@ -1,0 +1,9 @@
+# Printly's own apt source, so new versions arrive with your normal updates.
+# To stop using it, change "Enabled: yes" to "Enabled: no".
+Enabled: yes
+Types: deb
+URIs: @URL@/apt
+Suites: stable
+Components: main
+Architectures: @ARCH@
+Signed-By: /etc/apt/keyrings/printly.gpg

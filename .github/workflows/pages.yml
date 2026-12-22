@@ -3,7 +3,15 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+      - 'scripts/build-apt.sh'
+      - 'Printly.Linux/packaging/**'
+  # A finished release build has attached its .deb files, so put them in the apt source.
+  workflow_run:
+    workflows: [Build and test]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -17,12 +25,31 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'release'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Add the apt source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ ! -e Printly.Linux/packaging/printly-archive-keyring.asc ]; then
+            echo '::notice::No apt source yet: run scripts/make-apt-key.sh to make its signing key.'
+            exit 0
+          fi
+          sudo apt-get update && sudo apt-get install -y apt-utils
+          # The newest few versions, so that people can go back to an earlier one.
+          mkdir debs
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+            --jq '[.[] | select((.draft or .prerelease | not) and any(.assets[]; .name | endswith(".deb")))][:5][].tag_name' > tags
+          while read -r tag; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.deb' --dir debs
+          done < tags
+          ./scripts/build-apt.sh debs site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
