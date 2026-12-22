@@ -120,22 +120,28 @@ public sealed class PrintlyController : BackgroundService
             var saved = settings.Printers.FirstOrDefault(p => p.Name.Equals(printer.Name, StringComparison.OrdinalIgnoreCase));
             if (saved is null || !saved.Shared) continue;
             var media = PapersOf(printer, saved).ToArray();
+            string defaultMedia = saved.Media is not null && media.Contains(saved.Media) ? saved.Media : printer.DefaultMedia;
+            if (saved.Locks.HasFlag(PhoneLocks.Paper)) media = [defaultMedia];
+            // Locked to black and white or one side: shown as a printer that can't do more, which every phone understands.
+            bool monochrome = saved.AlwaysMonochrome || saved.Locks.HasFlag(PhoneLocks.Color) && saved.ColorMode == "monochrome";
+            bool oneSided = saved.Locks.HasFlag(PhoneLocks.Sides) && (saved.Sides ?? "one-sided") == "one-sided";
             list.Add(new SharedPrinter
             {
                 Name = printer.Name,
                 MakeAndModel = printer.Driver,
                 Location = saved.Location ?? printer.Location,
                 // Shown as a printer without color, so the phone can't switch color back on.
-                IsColor = printer.IsColor && !saved.AlwaysMonochrome,
+                IsColor = printer.IsColor && !monochrome,
+                Locks = saved.Locks,
                 PagesPerSheet = saved.PagesPerSheet is 2 or 4 ? saved.PagesPerSheet : 1,
                 DisplayName = saved.DisplayName,
-                IsDuplex = printer.IsDuplex && saved.AllowTwoSided || saved.ManualTwoSided,
+                IsDuplex = !oneSided && (printer.IsDuplex && saved.AllowTwoSided || saved.ManualTwoSided),
                 ManualDuplex = saved.ManualTwoSided,
                 DriverFlipGuide = printer.DriverFlipGuide,
                 BacksReversed = saved.BacksReversed,
                 BacksRotated = saved.BacksRotated,
                 SupportedMedia = media,
-                DefaultMedia = saved.Media is not null && media.Contains(saved.Media) ? saved.Media : printer.DefaultMedia,
+                DefaultMedia = defaultMedia,
                 DefaultCopies = Math.Clamp(saved.Copies, 1, 99),
                 DefaultColorMode = saved.ColorMode ?? (printer.IsColor ? "color" : "monochrome"),
                 DefaultSides = saved.Sides ?? "one-sided",
@@ -283,7 +289,7 @@ public sealed class PrintlyController : BackgroundService
                     s.Media ?? p.DefaultMedia, choices, s.Copies, s.ColorMode ?? (p.IsColor ? "color" : "monochrome"), (p.IsDuplex && s.AllowTwoSided || s.ManualTwoSided) ? s.Sides ?? "one-sided" : "one-sided", s.Quality, route, s.AllowTwoSided,
                     s.DisplayName, s.Location, InstanceName(p.Name, s.DisplayName), s.ManualTwoSided, s.BacksReversed, s.BacksRotated,
                     p.DriverFlipGuide, p.DriverAdvice,
-                    s.AlwaysMonochrome, s.PagesPerSheet, s.CustomPapers.Select(m => new MediaChoice(m, MediaCatalog.Find(m)?.Label ?? m)).ToList());
+                    s.AlwaysMonochrome, s.PagesPerSheet, s.CustomPapers.Select(m => new MediaChoice(m, MediaCatalog.Find(m)?.Label ?? m)).ToList(), s.Locks);
             }).ToList();
             JobView[] jobs; lock (recentJobs) jobs = recentJobs.ToArray();
             return new StateView(typeof(PrintlyController).Assembly.GetName().Version?.ToString(3) ?? "", settings.SharingEnabled, server is not null,
@@ -474,6 +480,7 @@ public sealed class PrintlyController : BackgroundService
             if (update.Shared is bool on) saved.Shared = on;
             if (update.AlwaysMonochrome is bool mono) saved.AlwaysMonochrome = mono;
             if (update.PagesPerSheet is int perSheet) { if (perSheet is not (1 or 2 or 4)) return "Choose 1, 2 or 4 pages per sheet."; saved.PagesPerSheet = perSheet; }
+            if (update.Locks is { } locks) { if (((int)locks & ~31) != 0) return "Unknown choice."; saved.Locks = locks; }
             if (update.AddPaper is { } entry)
             {
                 if (MediaCatalog.FromOwner(entry.Width, entry.Height, entry.Unit) is not { } size) return "Enter a width and height between 1 cm and 120 cm (0.4 to 47 inches).";
@@ -509,7 +516,7 @@ public sealed class PrintlyController : BackgroundService
             }
             if (update.Quality is int quality) { if (quality is < 3 or > 5) return "Quality must be draft, normal or high."; saved.Quality = quality; }
             store.Save(settings);
-            Log($"SETTINGS printer={printer.Name} name={saved.DisplayName} location={saved.Location} shared={saved.Shared} twoSided={saved.AllowTwoSided} manualTwoSided={saved.ManualTwoSided} backsReversed={saved.BacksReversed} backsRotated={saved.BacksRotated} media={saved.Media} copies={saved.Copies} color={saved.ColorMode} sides={saved.Sides} quality={saved.Quality} alwaysMono={saved.AlwaysMonochrome} perSheet={saved.PagesPerSheet} customPapers={string.Join(',', saved.CustomPapers)}");
+            Log($"SETTINGS printer={printer.Name} name={saved.DisplayName} location={saved.Location} shared={saved.Shared} twoSided={saved.AllowTwoSided} manualTwoSided={saved.ManualTwoSided} backsReversed={saved.BacksReversed} backsRotated={saved.BacksRotated} media={saved.Media} copies={saved.Copies} color={saved.ColorMode} sides={saved.Sides} quality={saved.Quality} alwaysMono={saved.AlwaysMonochrome} perSheet={saved.PagesPerSheet} customPapers={string.Join(',', saved.CustomPapers)} locks={saved.Locks}");
             await ApplyAsync();
             return null;
         }

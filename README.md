@@ -24,7 +24,8 @@ The small Printly icon in the notification area gives quick controls: **Open set
 **Open settings** opens a page in your browser at `http://127.0.0.1:8639`. It is only reachable from this PC and needs the tray's one-time link. There you can:
 
 - turn sharing and individual printers on or off;
-- set per-printer defaults for paper size, color, one/two-sided, quality and copies (choices made on the phone always win);
+- set per-printer defaults for paper size, color, one/two-sided, quality and copies (choices made on the phone win, unless you turn that off);
+- decide what **phones can change** for each printer: paper size, quality, color, two-sided and copies. Anything you untick always follows your setting;
 - rename a printer and set its location as phones see them (for example "Kitchen printer"); renaming never breaks phones that already added it;
 - print **2 or 4 pages on each side** of the sheet, or **always in black and white** to save color ink; both apply to every job on that printer;
 - add **custom paper sizes** in inches or centimeters, which phones can then pick. Some printer drivers refuse sizes they don't know;

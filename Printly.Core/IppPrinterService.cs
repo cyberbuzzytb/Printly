@@ -270,19 +270,21 @@ public sealed class IppPrinterService
         bool changed = false;
         void Unsupported(IppAttribute attribute) { changed = true; response.Group(IppTag.UnsupportedGroup).Add(new IppAttribute(attribute.Name, attribute.Values)); }
         IppAttribute? Job(string name) => request.Find(IppTag.JobGroup, name) ?? request.Find(IppTag.OperationGroup, name);
+        // A locked choice is skipped, not refused: the job should print the owner's way instead of failing on the phone.
+        IppAttribute? Open(PhoneLocks choice, string name) => printer.Locks.HasFlag(choice) ? null : Job(name);
 
         int copies = printer.DefaultCopies;
-        if (Job("copies") is { } c) { if (c.Int is int n and >= 1 and <= 99) copies = n; else Unsupported(c); }
+        if (Open(PhoneLocks.Copies, "copies") is { } c) { if (c.Int is int n and >= 1 and <= 99) copies = n; else Unsupported(c); }
 
         string sides = printer.EffectiveSides;
-        if (Job("sides") is { } s)
+        if (Open(PhoneLocks.Sides, "sides") is { } s)
         {
             string v = s.String ?? "";
             if (v == "one-sided" || printer.IsDuplex && v is "two-sided-long-edge" or "two-sided-short-edge") sides = v; else Unsupported(s);
         }
 
         string color = printer.EffectiveColorMode;
-        if (Job("print-color-mode") is { } cm)
+        if (Open(PhoneLocks.Color, "print-color-mode") is { } cm)
         {
             string v = cm.String ?? "";
             if (v is "monochrome" or "auto-monochrome" or "process-monochrome") color = "monochrome";
@@ -291,14 +293,14 @@ public sealed class IppPrinterService
         }
 
         string media = printer.EffectiveDefaultMedia;
-        if (Job("media") is { } m)
+        if (Open(PhoneLocks.Paper, "media") is { } m)
         {
             string v = m.String ?? "";
             if (printer.SupportedMedia.Contains(v)) media = v;
             else if (MediaCatalog.Find(v) is { } known && printer.SupportedMedia.Contains(known.Pwg)) media = known.Pwg;
             else Unsupported(m);
         }
-        else if (Job("media-col") is { } mc)
+        else if (Open(PhoneLocks.Paper, "media-col") is { } mc)
         {
             var size = mc.Member("media-size")?.First?.Members;
             int? x = size?.FirstOrDefault(a => a.Name == "x-dimension")?.Int, y = size?.FirstOrDefault(a => a.Name == "y-dimension")?.Int;
@@ -313,7 +315,7 @@ public sealed class IppPrinterService
         if (Job("orientation-requested") is { } o) { if (o.Int is int n and >= 3 and <= 7) orientation = n == 7 ? null : n; else Unsupported(o); }
 
         int quality = printer.DefaultQuality;
-        if (Job("print-quality") is { } q) { if (q.Int is int n and >= 3 and <= 5) quality = n; else Unsupported(q); }
+        if (Open(PhoneLocks.Quality, "print-quality") is { } q) { if (q.Int is int n and >= 3 and <= 5) quality = n; else Unsupported(q); }
 
         string scaling = "auto";
         if (Job("print-scaling") is { } ps) { string v = ps.String ?? ""; if (v is "auto" or "auto-fit" or "fill" or "fit" or "none") scaling = v; else Unsupported(ps); }
@@ -406,6 +408,8 @@ public sealed class IppPrinterService
     {
         string h = host ?? HostName;
         string uri = PrinterUri(printer, h);
+        bool Locked(PhoneLocks choice) => printer.Locks.HasFlag(choice);
+        int copies = Math.Clamp(printer.DefaultCopies, 1, 99), quality = printer.DefaultQuality is >= 3 and <= 5 ? printer.DefaultQuality : 4;
         static IppAttribute Make(string name, params IppValue[] values) => new(name, values);
         var list = new List<IppAttribute>
         {
@@ -442,15 +446,15 @@ public sealed class IppPrinterService
             Make("job-ids-supported", Bool(true)),
             Make("preferred-attributes-supported", Bool(false)),
             Make("job-creation-attributes-supported", JobTemplate.Select(k => Str(IppTag.Keyword, k)).ToArray()),
-            Make("copies-default", Int(Math.Clamp(printer.DefaultCopies, 1, 99))),
-            Make("copies-supported", Range(1, 99)),
-            Make("print-quality-default", Int(printer.DefaultQuality is >= 3 and <= 5 ? printer.DefaultQuality : 4, IppTag.Enum)),
-            Make("print-quality-supported", Int(3, IppTag.Enum), Int(4, IppTag.Enum), Int(5, IppTag.Enum)),
+            Make("copies-default", Int(copies)),
+            Make("copies-supported", Locked(PhoneLocks.Copies) ? Range(copies, copies) : Range(1, 99)),
+            Make("print-quality-default", Int(quality, IppTag.Enum)),
+            Make("print-quality-supported", (Locked(PhoneLocks.Quality) ? new[] { quality } : [3, 4, 5]).Select(q => Int(q, IppTag.Enum)).ToArray()),
             Make("print-color-mode-default", Str(IppTag.Keyword, printer.EffectiveColorMode)),
-            Make("print-color-mode-supported", (printer.IsColor ? new[] { "auto", "color", "monochrome" } : ["auto", "monochrome"]).Select(k => Str(IppTag.Keyword, k)).ToArray()),
+            Make("print-color-mode-supported", (Locked(PhoneLocks.Color) ? new[] { printer.EffectiveColorMode } : printer.IsColor ? ["auto", "color", "monochrome"] : ["auto", "monochrome"]).Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("color-supported", Bool(printer.IsColor)),
             Make("sides-default", Str(IppTag.Keyword, printer.EffectiveSides)),
-            Make("sides-supported", (printer.IsDuplex ? new[] { "one-sided", "two-sided-long-edge", "two-sided-short-edge" } : ["one-sided"]).Select(k => Str(IppTag.Keyword, k)).ToArray()),
+            Make("sides-supported", (Locked(PhoneLocks.Sides) ? new[] { printer.EffectiveSides } : printer.IsDuplex ? ["one-sided", "two-sided-long-edge", "two-sided-short-edge"] : ["one-sided"]).Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("orientation-requested-default", Int(3, IppTag.Enum)),
             Make("orientation-requested-supported", Int(3, IppTag.Enum), Int(4, IppTag.Enum), Int(5, IppTag.Enum), Int(6, IppTag.Enum)),
             Make("page-ranges-supported", Bool(true)),

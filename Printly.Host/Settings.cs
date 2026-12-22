@@ -1,3 +1,4 @@
+using Printly.Core;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -28,6 +29,8 @@ public sealed class PrinterSettings
     public int PagesPerSheet { get; set; } = 1;
     /// <summary>PWG names of paper sizes the owner added.</summary>
     public List<string> CustomPapers { get; set; } = [];
+    /// <summary>What phones may not change for this printer.</summary>
+    public PhoneLocks Locks { get; set; }
 }
 
 /// <summary>The built-in "Save as PDF" printer that writes jobs to a folder.</summary>
@@ -94,7 +97,7 @@ public sealed record PrinterView(
     string? DisplayName, string? CustomLocation, string SharedAs,
     bool ManualTwoSided, bool BacksReversed, bool BacksRotated,
     bool DriverFlipGuide = false, string? DriverAdvice = null,
-    bool AlwaysMonochrome = false, int PagesPerSheet = 1, IReadOnlyList<MediaChoice>? CustomPapers = null);
+    bool AlwaysMonochrome = false, int PagesPerSheet = 1, IReadOnlyList<MediaChoice>? CustomPapers = null, PhoneLocks Locks = PhoneLocks.None);
 
 public sealed record FlipView(string Code, int JobId, string Printer, string Name, string Url, DateTimeOffset Expires);
 
@@ -122,7 +125,8 @@ public sealed record SharingRequest(bool Enabled);
 public sealed record PrinterUpdate(string Name, bool? Shared, string? Media, int? Copies, string? ColorMode, string? Sides, int? Quality, bool? AllowTwoSided,
     string? DisplayName = null, string? Location = null,
     bool? ManualTwoSided = null, bool? BacksReversed = null, bool? BacksRotated = null,
-    bool? AlwaysMonochrome = null, int? PagesPerSheet = null, PaperEntry? AddPaper = null, string? RemovePaper = null);
+    bool? AlwaysMonochrome = null, int? PagesPerSheet = null, PaperEntry? AddPaper = null, string? RemovePaper = null,
+    PhoneLocks? Locks = null);
 
 /// <summary>A paper size typed on the settings page; Unit is "in" or "cm".</summary>
 public sealed record PaperEntry(double Width, double Height, string Unit);

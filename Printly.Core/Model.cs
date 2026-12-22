@@ -104,6 +104,10 @@ public static class MediaCatalog
     }
 }
 
+/// <summary>Choices the owner has taken away from phones: the printer's default is always used.</summary>
+[Flags]
+public enum PhoneLocks { None = 0, Paper = 1, Quality = 2, Color = 4, Sides = 8, Copies = 16 }
+
 /// <summary>The protocol-facing description of one shared printer queue.</summary>
 public sealed record SharedPrinter
 {
@@ -139,6 +143,12 @@ public sealed record SharedPrinter
     public int DefaultQuality { get; init; } = 4;
     /// <summary>A human-readable status (for printer-state-message); never blocks printing.</summary>
     public string StatusMessage { get; init; } = "";
+
+    /// <summary>
+    /// Only the default is advertised for these, and a job that asks for something else still gets the default:
+    /// not every phone reads what a printer supports.
+    /// </summary>
+    public PhoneLocks Locks { get; init; }
 
     public string EffectiveDefaultMedia => SupportedMedia.Contains(DefaultMedia) ? DefaultMedia : SupportedMedia.FirstOrDefault() ?? MediaCatalog.FallbackPwg;
     public string EffectiveColorMode => IsColor && DefaultColorMode == "color" ? "color" : "monochrome";

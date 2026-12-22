@@ -276,9 +276,20 @@
     if (p.isColor && !p.alwaysMonochrome) usual.append(field("Color", select(colors, p.colorMode, v => update(p.name, { colorMode: v }))));
     if (twoSided) usual.append(field("Print on", select(sides, p.sides, v => update(p.name, { sides: v }))));
     const copiesField = field("Copies", copies);
-    if (p.copies === 1) copiesField.classList.add("adv");
+    if (p.copies === 1 && !(p.locks & 16)) copiesField.classList.add("adv");
     usual.append(copiesField);
     card.append(el("h3", { textContent: "Usual choices" }), el("div", { className: "sub", textContent: "Used when you don't choose something else on your phone." }), usual, renderPapers(p));
+
+    const open = el("div", { className: "row", style: "gap:4px 20px" });
+    const choices = [[1, "Paper size"], [2, "Quality"], [16, "Copies"]];
+    if (p.isColor && !p.alwaysMonochrome) choices.push([4, "Color"]);
+    if (twoSided) choices.push([8, "One or both sides"]);
+    for (const [bit, label] of choices) {
+      const box = keyed(el("input", { type: "checkbox", checked: !(p.locks & bit) }), "lock " + label + " " + p.name);
+      box.addEventListener("change", () => update(p.name, { locks: box.checked ? p.locks & ~bit : p.locks | bit }));
+      open.append(el("label", { className: "check" }, box, el("span", { textContent: label })));
+    }
+    card.append(el("h3", { textContent: "Phones can change" }), el("div", { className: "sub", textContent: "Untick something to always use your usual choice. A phone may still show it, but the print follows your setting." }), open);
 
     // Two-sided options stay out of the way, but never silently: say so while one of them is on.
     if (p.manualTwoSided) card.append(el("div", { className: "sub", style: "margin-top:14px", textContent: "Two-sided printing by hand is on (experimental). After the first sides print, turn the stack over, put it back, then press Continue on this PC or your phone. Turn it off under Technical details." }));
@@ -298,7 +309,7 @@
         check(p.backsRotated, "Turn the back sides upside down (if they come out the wrong way up)", v => ({ backsRotated: v })),
         note("On your iPhone, open http://" + state.host + ":" + state.port + "/flip once and add it to your Home Screen (Share, then Add to Home Screen). The Continue button appears there when the fronts are done.")));
     }
-    tech.append(note("Pages per sheet and always black and white are applied by Printly to every job. The usual choices are defaults that the phone's own choices override."));
+    tech.append(note("Pages per sheet and always black and white are applied by Printly to every job. The usual choices are defaults that a phone can override, except where you unticked them under Phones can change."));
     card.append(tech);
     return card;
   }

@@ -19,6 +19,31 @@ public class EverydayPrintingTests
     }
 
     [Fact]
+    public async Task LockedChoicesAreHiddenAndIgnored()
+    {
+        string a4 = MediaCatalog.FallbackPwg;
+        var printer = Color with
+        {
+            IsDuplex = true, DefaultSides = "two-sided-long-edge", DefaultQuality = 3, DefaultCopies = 1, SupportedMedia = [a4], DefaultMedia = a4,
+            Locks = PhoneLocks.Paper | PhoneLocks.Quality | PhoneLocks.Color | PhoneLocks.Sides | PhoneLocks.Copies,
+        };
+        var (service, sink) = Service(printer);
+        var attributes = service.PrinterAttributes(printer).ToDictionary(x => x.Name);
+        Assert.Equal(["two-sided-long-edge"], attributes["sides-supported"].Strings);
+        Assert.Equal(["color"], attributes["print-color-mode-supported"].Strings);
+        Assert.Equal(3, Assert.Single(attributes["print-quality-supported"].Values).AsInt());
+        Assert.Equal([a4], attributes["media-supported"].Strings);
+
+        // Refusing would fail the whole print, even when the phone insists on its choices.
+        var response = Send(service, Request(IppOperation.PrintJob, Uri, operationAttributes: g => g.Add("ipp-attribute-fidelity", IppValue.Bool(true)), jobAttributes: g => g
+            .Add("copies", IppValue.Int(5)).Add("sides", IppValue.Str(IppTag.Keyword, "one-sided")).Add("print-color-mode", IppValue.Str(IppTag.Keyword, "monochrome"))
+            .Add("print-quality", IppValue.Int(5, IppTag.Enum)).Add("media", IppValue.Str(IppTag.Keyword, "iso_a5_148x210mm"))), Pdf);
+        Assert.Equal(IppStatus.Ok, response.Code);
+        var o = (await Eventually(() => sink.Jobs.FirstOrDefault(), j => j is not null))!.Options;
+        Assert.Equal((1, "two-sided-long-edge", "color", 3, a4), (o.Copies, o.Sides, o.ColorMode, o.Quality, o.Media));
+    }
+
+    [Fact]
     public void SheetsGroupPagesAndTurnForTwoPerSheet()
     {
         Assert.Equal([[1, 2], [3, 4], [5]], SheetPlan.Sides([1, 2, 3, 4, 5], 2));
