@@ -7,7 +7,7 @@ namespace Printly.Core;
 /// The "Save as PDF" printer: writes each job into a folder instead of printing it. PDF, JPEG and PNG are saved
 /// as sent; Apple Raster is converted to PDF. Point the folder at OneDrive, Dropbox or Google Drive to sync it.
 /// </summary>
-public sealed class FolderPrintSink(Func<string> folder, Action<string>? log = null) : IPrintSink
+public sealed class FolderPrintSink(Func<string> folder, Action<string>? log = null, Func<DateTime>? clock = null) : IPrintSink
 {
     public async Task PrintAsync(PrintJobRequest job, CancellationToken token)
     {
@@ -23,7 +23,7 @@ public sealed class FolderPrintSink(Func<string> folder, Action<string>? log = n
             "image/png" => ".png",
             _ => throw new NotSupportedException($"Cannot save {job.Format} documents."),
         };
-        string target = UniquePath(directory, FileName(job.JobName, DateTime.Now), extension);
+        string target = UniquePath(directory, FileName(job.JobName, clock?.Invoke() ?? DateTime.Now), extension);
         string partial = target + ".partial";
         try
         {

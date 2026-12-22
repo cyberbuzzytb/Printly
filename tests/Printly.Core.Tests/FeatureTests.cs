@@ -85,7 +85,7 @@ public class FeatureTests
         string folder = Path.Combine(Path.GetTempPath(), "printly-save-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var sink = new FolderPrintSink(() => folder);
+            var sink = new FolderPrintSink(() => folder, clock: () => new DateTime(2026, 12, 21, 14, 5, 9));
             await sink.PrintAsync(new PrintJobRequest(1, "q", "Boarding pass.pdf", "me", "application/pdf", Pdf, new()), default);
             await sink.PrintAsync(new PrintJobRequest(2, "q", "Boarding pass.pdf", "me", "application/pdf", Pdf, new()), default);
             await sink.PrintAsync(new PrintJobRequest(3, "q", "IMG_0001", "me", "image/jpeg", [0xFF, 0xD8, 0xFF, 0xE0], new()), default);
