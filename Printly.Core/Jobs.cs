@@ -19,7 +19,7 @@ public sealed class PrintJob
     public required string PrinterName { get; init; }
     public required string Name { get; init; }
     public required string UserName { get; init; }
-    public required PrintOptions Options { get; init; }
+    public required PrintOptions Options { get; set; }
     public required long CreatedAt { get; init; }
     public string Format { get; private set; } = "application/octet-stream";
     public int State { get; private set; } = JobState.Pending;
@@ -29,17 +29,20 @@ public sealed class PrintJob
     public long? CompletedAt { get; private set; }
     /// <summary>True while a Create-Job is waiting for its Send-Document.</summary>
     public bool AwaitingDocument { get; private set; }
+    /// <summary>The number of copies is settled, whatever kind of document arrives later.</summary>
+    internal bool CopiesDecided { get; set; }
     internal byte[]? Document { get; private set; }
     internal CancellationToken CancellationToken => cancel.Token;
 
     internal static PrintJob Incoming(PrintJob job) { job.AwaitingDocument = true; job.Reason = "job-incoming"; return job; }
 
-    internal bool TryAttachDocument(string format, byte[] document)
+    internal bool TryAttachDocument(string format, byte[] document, bool oneCopy = false)
     {
         lock (gate)
         {
             if (!AwaitingDocument || State != JobState.Pending) return false;
             AwaitingDocument = false; Reason = "none"; Format = format; Document = document;
+            if (oneCopy) Options = Options with { Copies = 1 };
             return true;
         }
     }
@@ -151,6 +154,19 @@ public sealed class JobManager : IAsyncDisposable
     }
 
     public PrintJob? Get(int id) => jobs.TryGetValue(id, out var job) ? job : null;
+    /// <summary>
+    /// True while a document is printing and for a moment after. Android waits to see the printer busy before it calls a
+    /// job done, but asks only once a second, so a job handed over faster than that would leave it waiting for 45 seconds.
+    /// A job waiting for the owner to turn the paper over does not count: the phone should be free to print again.
+    /// </summary>
+    public bool IsBusy(string printer)
+    {
+        var flips = Flips.Pending;
+        long now = clock();
+        return ForPrinter(printer).Any(j => JobState.IsTerminal(j.State) ? j.ProcessingAt is not null && now - j.CompletedAt <= 3
+            : !j.AwaitingDocument && flips.All(f => f.JobId != j.Id));
+    }
+
     public IEnumerable<PrintJob> ForPrinter(string printer) => jobs.Values.Where(j => j.PrinterName == printer);
 
     public void Enqueue(PrintJob job)

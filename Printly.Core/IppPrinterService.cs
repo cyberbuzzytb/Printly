@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Printly.Core.Ipp;
+using Printly.Core.Raster;
 using static Printly.Core.Ipp.IppValue;
 
 namespace Printly.Core;
@@ -150,6 +151,7 @@ public sealed class IppPrinterService
                     if (status != IppStatus.Ok) return status;
                     var options = ParseOptions(request, printer, response, out bool substituted);
                     if (IsPclm(request)) options = options with { PageRanges = null };
+                    if (!CopiesDecided(request, printer) && CarriesCopies(request, format)) options = options with { Copies = 1 };
                     var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: false);
                     job.SetDocument(format, document.ToArray());
                     Jobs.Enqueue(job);
@@ -160,6 +162,7 @@ public sealed class IppPrinterService
                 {
                     var options = ParseOptions(request, printer, response, out bool substituted);
                     var job = Jobs.Create(printer.Name, JobName(request), UserName(request), options, awaitingDocument: true);
+                    job.CopiesDecided = CopiesDecided(request, printer);
                     WriteJob(response.Group(IppTag.JobGroup), job, printer, host, ["job-id", "job-uri", "job-state", "job-state-reasons", "job-state-message"]);
                     return substituted ? IppStatus.OkIgnoredOrSubstituted : IppStatus.Ok;
                 }
@@ -172,7 +175,7 @@ public sealed class IppPrinterService
                     var status = CheckFormat(request, document.Span, out message, out string format);
                     if (status != IppStatus.Ok) return status;
                     if (document.Length == 0) { message = "Printly accepts one document per job; send it with last-document=true."; return IppStatus.BadRequest; }
-                    if (!job.TryAttachDocument(format, document.ToArray())) { message = "This job is no longer accepting documents."; return IppStatus.NotPossible; }
+                    if (!job.TryAttachDocument(format, document.ToArray(), oneCopy: !job.CopiesDecided && CarriesCopies(request, format))) { message = "This job is no longer accepting documents."; return IppStatus.NotPossible; }
                     Jobs.Enqueue(job);
                     WriteJob(response.Group(IppTag.JobGroup), job, printer, host, ["job-id", "job-uri", "job-state", "job-state-reasons", "job-state-message"]);
                     return IppStatus.Ok;
@@ -254,6 +257,13 @@ public sealed class IppPrinterService
     /// </summary>
     private static bool IsPclm(IppMessage request) =>
         request.String("document-format")?.Trim().StartsWith("application/pclm", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>The phone named a number of copies, or the owner fixed one.</summary>
+    private static bool CopiesDecided(IppMessage request, SharedPrinter printer) =>
+        printer.Locks.HasFlag(PhoneLocks.Copies) || (request.Find(IppTag.JobGroup, "copies") ?? request.Find(IppTag.OperationGroup, "copies")) is not null;
+
+    /// <summary>Pages drawn by the phone already repeat for each copy, so the owner's usual number must not multiply them.</summary>
+    private static bool CarriesCopies(IppMessage request, string format) => IsPclm(request) || RasterDecoder.IsRasterFormat(format);
 
     public static string DetectFormat(ReadOnlySpan<byte> data)
     {
@@ -423,7 +433,7 @@ public sealed class IppPrinterService
             Make("printer-more-info", Str(IppTag.Uri, $"http://{h}:{Port}/")),
             Make("printer-uuid", Str(IppTag.Uri, "urn:uuid:" + printer.StableId(HostName).ToString("D"))),
             Make("printer-device-id", Str(IppTag.Text, $"MFG:Printly;MDL:{DeviceIdSafe(printer.Title)};CMD:PDF,PCLM,PWG,URF,JPEG,PNG;CLS:PRINTER;")),
-            Make("printer-state", Int(3, IppTag.Enum)),
+            Make("printer-state", Int(Jobs.IsBusy(printer.Name) ? 4 : 3, IppTag.Enum)),
             Make("printer-state-reasons", StateReasons(printer.StatusMessage).Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("printer-state-message", Str(IppTag.Text, Truncate(printer.StatusMessage, 255))),
             Make("printer-is-accepting-jobs", Bool(true)),

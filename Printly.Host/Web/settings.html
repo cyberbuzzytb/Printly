@@ -222,7 +222,7 @@
     });
     const own = (p.customPapers || []).length;
     const out = el("details", { style: "margin-top:16px", open: !!paperOpen[p.name] }, keyed(el("summary", { textContent: "Add your own paper size" + (own ? " (" + own + " added)" : "") }), "paper " + p.name),
-      el("div", { className: "sub", style: "margin-top:8px", textContent: "Your phone can pick these sizes too. Some printers refuse sizes they don't know." }),
+      el("div", { className: "sub", style: "margin-top:8px", textContent: "Your phone can pick these sizes too, but Android's built-in printing lists only common sizes. For other sizes there, set the size as your usual choice and untick Paper size under Phones can change. Some printers refuse sizes they don't know." }),
       el("div", { className: "row", style: "margin-top:6px" }, box("width", "Width"), "×", box("height", "Height"), unit, add));
     out.addEventListener("toggle", () => { paperOpen[p.name] = out.open; });
     for (const m of p.customPapers || []) {
@@ -289,7 +289,7 @@
       box.addEventListener("change", () => update(p.name, { locks: box.checked ? p.locks & ~bit : p.locks | bit }));
       open.append(el("label", { className: "check" }, box, el("span", { textContent: label })));
     }
-    card.append(el("h3", { textContent: "Phones can change" }), el("div", { className: "sub", textContent: "Untick something to always use your usual choice. A phone may still show it, but the print follows your setting." }), open);
+    card.append(el("h3", { textContent: "Phones can change" }), el("div", { className: "sub", textContent: "Untick something to always use your usual choice, even if a phone still shows it. Android phones always send their own quality and sides, so untick those if yours should count. Android can still print extra copies by sending the document again." }), open);
 
     // Two-sided options stay out of the way, but never silently: say so while one of them is on.
     if (p.manualTwoSided) card.append(el("div", { className: "sub", style: "margin-top:14px", textContent: "Two-sided printing by hand is on (experimental). After the first sides print, turn the stack over, put it back, then press Continue on this PC or your phone. Turn it off under Technical details." }));

@@ -35,14 +35,8 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
         };
         using (document)
         {
-            bool landscape = job.Options.Orientation switch
-            {
-                4 or 5 => true,
-                3 or 6 => false,
-                _ => document.FirstPageIsLandscape,
-            };
             int perSheet = job.Options.PagesPerSheet is 2 or 4 ? job.Options.PagesPerSheet : 1;
-            landscape = SheetPlan.SheetIsLandscape(landscape, perSheet);
+            bool landscape = SheetPlan.SheetIsLandscape(job.Options.Orientation, document.FirstPageIsLandscape, perSheet);
             string sheetSides = job.Options.SheetSides();
             int copies = Math.Clamp(job.Options.Copies, 1, 99);
             bool byHand = job.Options.Pass != DuplexPass.All;

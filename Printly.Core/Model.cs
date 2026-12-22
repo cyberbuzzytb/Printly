@@ -203,6 +203,15 @@ public static class SheetPlan
     /// <summary>Two pages per sheet lie side by side on a sheet turned the other way.</summary>
     public static bool SheetIsLandscape(bool pageIsLandscape, int pagesPerSheet) => pagesPerSheet == 2 ? !pageIsLandscape : pageIsLandscape;
 
+    /// <summary>
+    /// A phone's orientation describes its paper choice, not always the pages: Android says portrait for landscape
+    /// PDFs too. A single page can be turned to fit, but turned cells would be read in the wrong order, so with
+    /// several pages per sheet the pages themselves decide.
+    /// </summary>
+    public static bool SheetIsLandscape(int? orientation, bool pageIsLandscape, int pagesPerSheet) => pagesPerSheet > 1
+        ? SheetIsLandscape(pageIsLandscape, pagesPerSheet)
+        : orientation switch { 4 or 5 => true, 3 or 6 => false, _ => pageIsLandscape };
+
     public static (int Columns, int Rows) Grid(int pagesPerSheet, bool sheetIsLandscape) => pagesPerSheet switch
     {
         2 => sheetIsLandscape ? (2, 1) : (1, 2),
