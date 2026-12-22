@@ -70,7 +70,13 @@ Android sends pages as PWG Raster or PCLm; Printly decodes them and prints throu
 
 ## Linux
 
-Printly also runs on Linux (Debian, Ubuntu, Raspberry Pi OS and others) and shares your CUPS printers to iPhones and iPads. Install the `.deb`, or use the `.tar.gz` with `install.sh` on other distributions. See [docs/linux.md](docs/linux.md); build with `scripts/build-linux.sh`.
+Printly also runs on Linux (Debian, Ubuntu, Raspberry Pi OS and others) and shares your CUPS printers to iPhones and iPads. On Debian, Ubuntu and Raspberry Pi OS (64-bit), install it with:
+
+```sh
+wget -qO- https://cyberbuzzytb.github.io/Printly/install.sh | sudo sh
+```
+
+New versions then arrive with your normal `sudo apt upgrade`. On other distributions, use the `.tar.gz` with `install.sh`. See [docs/linux.md](docs/linux.md); build with `scripts/build-linux.sh`.
 
 ## Firewall and uninstall
 

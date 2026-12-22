@@ -4,11 +4,15 @@ Printly shares your CUPS printers with iPhone, iPad and other AirPrint/IPP devic
 
 ## Install
 
-**Debian, Ubuntu, Raspberry Pi OS (64-bit):**
+**Debian 12, Ubuntu 22.04, Raspberry Pi OS (64-bit) or newer:**
 
 ```sh
-sudo apt install ./printly_0.7.2_amd64.deb     # or printly_0.7.2_arm64.deb on a Raspberry Pi 3/4/5
+wget -qO- https://cyberbuzzytb.github.io/Printly/install.sh | sudo sh
 ```
+
+This adds Printly's apt source and installs Printly. New versions then arrive with your normal updates (`sudo apt upgrade`), and `sudo apt install printly` works from now on.
+
+You can also download the `.deb` from [Releases](https://github.com/cyberbuzzytb/Printly/releases/latest) and run `sudo apt install ./printly_*.deb`. Versions after 0.7.2 add the apt source by themselves, so they get updates too. To stop using the source, set `Enabled: no` in `/etc/apt/sources.list.d/printly.sources`.
 
 **Any other systemd distribution:** unpack `printly-0.7.2-linux-x64.tar.gz` (or `-linux-arm64`) and run `sudo ./install.sh`.
 
@@ -36,4 +40,4 @@ Turn on **Scan page** in settings, then open the address it shows on your phone.
 - **Duplicates:** if CUPS is also sharing a printer (`lpadmin -p NAME -o printer-is-shared=false` turns that off), phones may show it twice.
 - **Formats:** PDF, JPEG and PNG go straight to CUPS. Apple Raster (URF) is passed through when CUPS supports it (cups-filters), and otherwise converted to PDF first.
 - **Logs:** `journalctl -u printly` and `/var/lib/printly/protocol.log`.
-- **Remove:** `sudo apt remove printly` (add `--purge` to delete settings).
+- **Remove:** `sudo apt remove printly` (add `--purge` to delete settings and the apt source).
