@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>Printly-Setup</AssemblyName>
-    <Version>0.6.0</Version>
+    <Version>0.7.0</Version>
     <ApplicationIcon>../assets/printly.ico</ApplicationIcon>
     <ApplicationManifest>Setup.manifest</ApplicationManifest>
   </PropertyGroup>
