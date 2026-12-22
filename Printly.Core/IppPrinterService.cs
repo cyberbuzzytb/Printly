@@ -22,7 +22,7 @@ public sealed class IppPrinterService
     public static readonly string[] UrfCapabilitiesBase = ["W8", "CP1", "IS1", "OB10", "PQ3-4-5", "MT1-2-3-4-5-6", "DM1"];
     private static readonly int[] Operations = [IppOperation.PrintJob, IppOperation.ValidateJob, IppOperation.CreateJob, IppOperation.SendDocument,
         IppOperation.CancelJob, IppOperation.GetJobAttributes, IppOperation.GetJobs, IppOperation.GetPrinterAttributes];
-    private static readonly string[] JobTemplate = ["copies", "media", "media-col", "number-up", "orientation-requested", "page-ranges", "print-color-mode", "print-quality", "print-scaling", "sides"];
+    private static readonly string[] JobTemplate = ["copies", "media", "media-col", "number-up", "orientation-requested", "page-ranges", "presentation-direction-number-up", "print-color-mode", "print-quality", "print-scaling", "sides"];
     private static readonly HashSet<string> PrinterDescriptionGroupNames = ["all", "printer-description", "job-template"];
     private static readonly HashSet<string> JobDescriptionGroupNames = ["all", "job-description", "job-template"];
 
@@ -335,6 +335,8 @@ public sealed class IppPrinterService
         int perSheet = printer.PagesPerSheet;
         if (Open(PhoneLocks.PagesPerSheet, "number-up") is { } nu) { if (nu.Int is int n && printer.PagesPerSheetChoices.Contains(n)) perSheet = n; else Unsupported(nu); }
 
+        if (Job("presentation-direction-number-up") is { } direction && direction.String != "toright-tobottom") Unsupported(direction);
+
         string scaling = "auto";
         if (Job("print-scaling") is { } ps) { string v = ps.String ?? ""; if (v is "auto" or "auto-fit" or "fill" or "fit" or "none") scaling = v; else Unsupported(ps); }
 
@@ -479,6 +481,8 @@ public sealed class IppPrinterService
             Make("page-ranges-supported", Bool(true)),
             Make("number-up-default", Int(printer.PagesPerSheet)),
             Make("number-up-supported", printer.PagesPerSheetChoices.Select(n => Int(n)).ToArray()),
+            Make("presentation-direction-number-up-default", Str(IppTag.Keyword, "toright-tobottom")),
+            Make("presentation-direction-number-up-supported", Str(IppTag.Keyword, "toright-tobottom")),
             Make("print-scaling-default", Str(IppTag.Keyword, "auto")),
             Make("print-scaling-supported", new[] { "auto", "auto-fit", "fill", "fit", "none" }.Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("media-default", Str(IppTag.Keyword, printer.EffectiveDefaultMedia)),
