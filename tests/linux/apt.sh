@@ -44,6 +44,8 @@ server=$!
 
 cat > "$work/steps.sh" <<'STEPS'
 set -eu
+# These files belong to root, so whoever started the container can't delete them.
+trap 'rm -rf /work/www/*' EXIT
 export DEBIAN_FRONTEND=noninteractive
 publish() { ln -sfn "../$1/apt" /work/www/apt; cp "/work/$1/install.sh" /work/www/install.sh; }
 is() { v=$(dpkg-query -W -f '${Version}' printly); [ "$v" = "$1" ] || { echo "FAILED: $2: expected $1, got $v"; exit 1; }; echo "ok: $2"; }
@@ -85,7 +87,6 @@ STEPS
 
 for image in "$@"; do
     echo "=== $image"
-    rm -rf "$work/www/apt"
     docker run --rm --network host -v "$work:/work" ${DOCKER_ARGS:-} "$image" sh /work/steps.sh > "$work/log" 2>&1 \
         || { cat "$work/log"; echo "FAILED on $image" >&2; exit 1; }
     grep '^ok: ' "$work/log"
