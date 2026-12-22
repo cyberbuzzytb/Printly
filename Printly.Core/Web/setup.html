@@ -23,6 +23,12 @@
   .phone div { padding:.55em .7em; border-radius:.7em; margin-top:.3em; border:1px solid var(--line); overflow-wrap:anywhere; }
   .phone div.tap { background:var(--soft); border:2px solid var(--accent); font-weight:600; }
   .phone div.tap::after { content:"\00a0\1F448"; }
+  .sheets { display:flex; justify-content:center; align-items:center; gap:1.6em; margin:1.2em 0; }
+  .sheets figure { margin:0; text-align:center; font-size:.85em; color:var(--muted); }
+  .sheet { display:grid; gap:.3em; padding:.35em; margin:0 auto .4em; background:var(--card); border:2px solid var(--muted); border-radius:.4em; }
+  .sheet span { display:grid; place-items:center; background:var(--soft); color:var(--text); border-radius:.2em; font-weight:600; }
+  .two { width:8.4em; height:6em; grid-template-columns:1fr 1fr; }
+  .four { width:6em; height:8.4em; grid-template-columns:1fr 1fr; }
   ol, ul { padding-left:1.3em; }
   li { margin:.35em 0; }
   .back { display:inline-block; color:var(--muted); text-decoration:none; font-size:.85em; margin-bottom:.8em; }
@@ -42,13 +48,14 @@
   const which = printers.length > 1 ? "Pick one of these: " + printers.join(", ") + "." : "Pick " + name + ".";
   const store = "https://play.google.com/store/apps/details?id=org.mopria.printplugin";
 
+  const notMopria = "Mopria is a separate app by the Mopria Alliance. It is not affiliated with or connected to Printly.";
   const pickOnAndroid = { title: "Choose a printer", rows: ["Save as PDF", name, "All printers…"], tap: 1 };
   const guides = {
     android: [
       { title: "First, try printing", steps: ["Open a photo or document.", "Tap Share or the ⋮ menu, then Print.", "Tap Select a printer at the top. If yours isn't listed, tap All printers.", which, "Tap the print button."],
         phone: pickOnAndroid, next: "I don't see the printer", done: "It printed" },
       { title: "Install Mopria", text: "Mopria Print Service is a free app that helps Android find printers. Tap the button, install it, then come back to this page.",
-        phone: { title: "Google Play", rows: ["Mopria Print Service", "Install"], tap: 1 }, link: ["Install Mopria", store], next: "I installed it" },
+        phone: { title: "Google Play", rows: ["Mopria Print Service", "Install"], tap: 1 }, note: notMopria, link: ["Install Mopria", store], next: "I installed it" },
       { title: "Turn Mopria on", steps: ["Open your phone's Settings.", "Search for Printing and open it.", "Tap Mopria Print Service and turn it on. It may already be on."],
         phone: { title: "Settings › Printing", rows: ["Default Print Service", "Mopria Print Service: On"], tap: 1 }, next: "It's on" },
       { title: "Print again", steps: ["Open a photo or document and choose Print.", "Tap Select a printer, then All printers.", which, "Tap the print button."],
@@ -66,15 +73,24 @@
   const help = { title: "If the printer is still missing", list: ["Check that the PC is on and awake, and that sharing is on in Printly.", "Connect the phone to the same Wi-Fi as the PC. Guest Wi-Fi usually blocks printers.",
     "Turn off any VPN on the phone.", "Turn the phone's Wi-Fi off and on, wait a few seconds, then try again."] };
 
+  // Several pages on one sheet: every phone hides it somewhere else, and Mopria calls it "N-Up".
+  const sharing = {
+    android: { steps: ["On the print screen, tap More options.", "Tap N-Up. That is Mopria's name for this.", "Under N in 1, pick 2 in 1 or 4 in 1, then tap OK.", "Leave Print Order as it is, and print."],
+      note: "The preview still shows full pages. Only the paper changes. If you don't see N-Up, it needs the Mopria app, or it is set on the PC in Printly's settings." },
+    iphone: { steps: ["On the print screen, tap Layout. You may need to scroll down.", "Pick how many pages go on each sheet, then print."],
+      note: "If Printly on the PC is already set to 2 or 4 pages per sheet, leave this at 1." },
+  };
+
   const el = (tag, text, props) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text }, props);
   const phoneType = /Android/i.test(navigator.userAgent) ? "android" : /iPhone|iPad|Macintosh/i.test(navigator.userAgent) ? "iphone" : "android";
   // Remember the step: installing the app sends people away, and phones often reload the page when they return.
   let [guide, at] = (() => { try { const s = JSON.parse(sessionStorage.getItem("setup")); return guides[s[0]][s[1]] ? s : [phoneType, 0]; } catch { return [phoneType, 0]; } })();
 
+  function mark() { for (const id of ["android", "iphone"]) document.getElementById(id).setAttribute("aria-pressed", id === guide); }
   function go(newGuide, step, focus) {
-    guide = newGuide; at = step;
+    guide = newGuide; at = step; showingSheets = false;
     try { sessionStorage.setItem("setup", JSON.stringify([guide, at])); } catch { }
-    for (const id of ["android", "iphone"]) document.getElementById(id).setAttribute("aria-pressed", id === guide);
+    mark();
     const all = guides[guide], s = all[at].help ? help : all[at], out = [];
     if (!all[at].help) out.push(el("div", "Step " + (at + 1) + " of " + (all.length - 1), { className: "count" }));
     const title = el("h1", s.title, { tabIndex: -1 });
@@ -88,20 +104,40 @@
       out.push(p);
     }
     if (s.link) out.push(el("a", s.link[0], { className: "button", href: s.link[1], target: "_blank", rel: "noopener" }));
+    if (s.note) out.push(el("p", s.note, { className: "count" }));
     if (s.done) { const b = el("button", s.done); b.addEventListener("click", finish); out.push(b); }
     if (s.next) { const b = el("button", s.next, { className: s.done || s.link ? "plain" : "" }); b.addEventListener("click", () => go(guide, at + 1, true)); out.push(b); }
     if (at > 0) { const b = el("button", s === help ? "Start again" : "Back", { className: "plain" }); b.addEventListener("click", () => go(guide, s === help ? 0 : at - 1, true)); out.push(b); }
     show(out, title, focus);
   }
   function show(nodes, title, focus) { document.getElementById("step").replaceChildren(...nodes); if (focus) { title.focus(); scrollTo(0, 0); } }
+  let showingSheets = false;
+  function sheets(newGuide, focus) {
+    guide = newGuide; showingSheets = true;
+    mark();
+    const title = el("h1", "Several pages on one sheet", { tabIndex: -1 }), pictures = el("div", undefined, { className: "sheets" });
+    for (const [style, count, caption] of [["two", 2, "2 pages"], ["four", 4, "4 pages"]]) {
+      const figure = el("figure"), sheet = el("div", undefined, { className: "sheet " + style });
+      sheet.setAttribute("aria-hidden", "true");
+      for (let page = 1; page <= count; page++) sheet.append(el("span", String(page)));
+      figure.append(sheet, el("figcaption", caption));
+      pictures.append(figure);
+    }
+    const steps = el("ol"), help = el("button", "Help with printing", { className: "plain" });
+    steps.append(...sharing[guide].steps.map(s => el("li", s)));
+    help.addEventListener("click", () => go(guide, 0, true));
+    show([title, el("p", "Saves paper by printing small pages next to each other."), pictures, steps, el("p", sharing[guide].note, { className: "count" }), ...(guide === "android" ? [el("p", notMopria, { className: "count" })] : []), help], title, focus);
+  }
   function finish() {
     try { sessionStorage.removeItem("setup"); } catch { }
     const title = el("h1", "You're all set", { tabIndex: -1 }), again = el("button", "Start again", { className: "plain" });
+    const more = el("button", "Put several pages on one sheet");
+    more.addEventListener("click", () => sheets(guide, true));
     again.addEventListener("click", () => go(guide, 0, true));
-    show([title, el("p", "Your phone can print to " + (printers.length > 1 ? "these printers" : name) + " whenever the PC is on and you are on the same Wi-Fi."), again], title, true);
+    show([title, el("p", "Your phone can print to " + (printers.length > 1 ? "these printers" : name) + " whenever the PC is on and you are on the same Wi-Fi."), more, again], title, true);
   }
-  for (const id of ["android", "iphone"]) document.getElementById(id).addEventListener("click", () => go(id, 0));
-  go(guide, at);
+  for (const id of ["android", "iphone"]) document.getElementById(id).addEventListener("click", () => showingSheets ? sheets(id) : go(id, 0));
+  if (location.hash === "#sheets") sheets(phoneType); else go(guide, at);
 })();
 </script>
 </body>

@@ -47,6 +47,6 @@ internal static class HomePage
         }
         sb.Append("<p class=\"hint\">To print, open a photo or document on your phone, choose Print, then pick a printer from this list.</p>");
         if (scanning) sb.Append("<a class=\"button\" href=\"/scan\">Scan a page</a>");
-        return Encoding.UTF8.GetBytes(sb.Append("<a class=\"button").Append(scanning ? " plain" : "").Append("\" href=\"/setup\">Help with printing from this phone</a></body></html>").ToString());
+        return Encoding.UTF8.GetBytes(sb.Append("<a class=\"button").Append(scanning ? " plain" : "").Append("\" href=\"/setup\">Help with printing from this phone</a><a class=\"button plain\" href=\"/setup#sheets\">Put several pages on one sheet</a></body></html>").ToString());
     }
 }

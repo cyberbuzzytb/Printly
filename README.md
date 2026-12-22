@@ -62,6 +62,10 @@ Android phones and tablets print to Printly without an extra app. Printly speaks
 2. Open a document or photo, tap **Print** (or Share, then Print), choose **All printers** if needed, and pick your printer.
 3. If the printer doesn't appear, scan the QR code under **Set up a phone** in Printly's settings: it opens a step-by-step guide on the phone, including how to install Mopria. Or turn on **Default Print Service** in Android Settings (search for "Printing"), or install the free Mopria Print Service from Google Play.
 
+**Several pages on one sheet:** in the Mopria app, tap **More options**, then **N-Up**, and pick **2 in 1** or **4 in 1**.
+
+Mopria is a separate app by the Mopria Alliance. It is not affiliated with or connected to Printly.
+
 Android sends pages as PWG Raster or PCLm; Printly decodes them and prints through the same driver path as everything else. Options chosen on the phone (paper size, colour, two-sided, copies) are honoured.
 
 ## Linux
