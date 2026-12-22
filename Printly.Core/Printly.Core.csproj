@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Printly.Core</RootNamespace>
     <AssemblyName>Printly.Core</AssemblyName>
-    <Version>0.7.0</Version>
+    <Version>0.7.1</Version>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 

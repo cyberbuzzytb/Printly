@@ -15,6 +15,8 @@ Download the latest **`Printly-<version>-Setup.exe`** from this repository's Rel
 - Setup adds firewall rules limited to your local subnet, a Start menu entry and (optionally) the tray icon for everyone who signs in.
 - Upgrading from 0.2 removes the old per-user app and carries over your shared printers and defaults.
 
+To install without any clicks, for example from a script, run `Printly-<version>-Setup.exe --silent` as administrator. It keeps your settings when it upgrades, exits with 0 when it worked, and writes what it did to `%ProgramData%\Printly\setup.log`. `"C:\Program Files\Printly\Uninstall.exe" --uninstall --silent` removes Printly the same way.
+
 Keep the PC awake and on the same network as your iPhone or iPad, then open the iOS print menu and pick your printer.
 
 ## Tray icon and settings

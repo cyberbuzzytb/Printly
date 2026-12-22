@@ -7,10 +7,10 @@ Printly shares your CUPS printers with iPhone, iPad and other AirPrint/IPP devic
 **Debian, Ubuntu, Raspberry Pi OS (64-bit):**
 
 ```sh
-sudo apt install ./printly_0.7.0_amd64.deb     # or printly_0.7.0_arm64.deb on a Raspberry Pi 3/4/5
+sudo apt install ./printly_0.7.1_amd64.deb     # or printly_0.7.1_arm64.deb on a Raspberry Pi 3/4/5
 ```
 
-**Any other systemd distribution:** unpack `printly-0.7.0-linux-x64.tar.gz` (or `-linux-arm64`) and run `sudo ./install.sh`.
+**Any other systemd distribution:** unpack `printly-0.7.1-linux-x64.tar.gz` (or `-linux-arm64`) and run `sudo ./install.sh`.
 
 Printly needs CUPS with your printer already set up (`lpstat -p` should list it). It runs as the `printly` systemd service under an unprivileged throwaway user and starts at boot.
 

@@ -90,6 +90,21 @@ jobs:
           name: printed-pages
           path: printed
 
+  winget-package:
+    name: Install, upgrade and remove with winget
+    runs-on: windows-latest
+    needs: windows
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: printly-windows
+          path: built
+      - name: Try the winget package
+        shell: pwsh
+        run: ./tests/windows/winget.ps1 -Installer (Get-ChildItem built -Filter 'Printly-*-Setup.exe').FullName
+
   linux:
     name: Linux packages (.deb, .tar.gz)
     runs-on: ubuntu-latest
@@ -133,3 +148,32 @@ jobs:
             dist/printly-windows/Printly-*-Setup.exe \
             dist/printly-linux/*.deb \
             dist/printly-linux/*.tar.gz
+
+  winget:
+    name: Submit the release to winget
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: windows-latest
+    needs: [release, winget-package]
+    env:
+      # A classic GitHub token with only the public_repo scope; wingetcreate can't use fine-grained tokens.
+      WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open the pull request at microsoft/winget-pkgs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) {
+            Write-Host '::notice::Not submitted to winget: this repository has no WINGET_TOKEN secret.'
+            exit 0
+          }
+          $version = $env:TAG.TrimStart('v')
+          # Hash the public download, because that is the file winget will check.
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/Printly-$version-Setup.exe" -OutFile setup.exe
+          ./scripts/make-winget-manifest.ps1 -Installer setup.exe -Version $version -OutputDirectory manifest
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          $signature = Get-AuthenticodeSignature wingetcreate.exe
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw 'wingetcreate.exe is not signed by Microsoft' }
+          ./wingetcreate.exe submit --no-open --prtitle "New version: MiniToolsTeam.Printly version $version" manifest
+          if ($LASTEXITCODE -ne 0) { throw "wingetcreate failed ($LASTEXITCODE)" }

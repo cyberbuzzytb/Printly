@@ -12,11 +12,14 @@ namespace Printly.Setup;
 public partial class SetupWindow : Window
 {
     private const string ServiceName = "Printly";
-    private const string Version = "0.7.0";
+    private const string Version = "0.7.1";
     private static readonly string Target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Printly");
     private static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Printly");
     private static readonly string LegacyApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Printly");
     private static readonly string CommonMenu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs", "Printly");
+    private static readonly string DesktopLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Printly.lnk");
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Printly";
     private static string ServiceExe => Path.Combine(Target, "PrintlyService.exe");
     private static string TrayExe => Path.Combine(Target, "PrintlyTray.exe");
     private bool finished, busy;
@@ -43,7 +46,13 @@ public partial class SetupWindow : Window
         busy = true; InstallButton.IsEnabled = false;
         try
         {
-            if (uninstall) { await UninstallAsync(); return; }
+            if (uninstall)
+            {
+                await Task.Run(() => Uninstall(message => Dispatcher.Invoke(() => Status.Text = message)));
+                busy = false;
+                Close();
+                return;
+            }
             bool tray = StartupOption.IsChecked == true, desktop = DesktopOption.IsChecked == true;
             await Task.Run(() => Install(tray, desktop, message => Dispatcher.Invoke(() => Status.Text = message)));
             Heading.Text = "You’re ready to print.";
@@ -54,6 +63,54 @@ public partial class SetupWindow : Window
         }
         catch (Exception ex) { Status.Text = ex.Message; }
         finally { busy = false; InstallButton.IsEnabled = true; }
+    }
+
+    /// <summary>
+    /// Installs or removes Printly without a window or any questions, for winget and other deployment tools
+    /// (--silent, or --uninstall --silent). Returns the process exit code; details go to setup.log.
+    /// </summary>
+    internal static int RunSilently(bool uninstall)
+    {
+        try
+        {
+            Directory.CreateDirectory(Data);
+            Log($"{(uninstall ? "Removing" : "Installing")} Printly {Version} silently");
+            if (uninstall) Uninstall(Log);
+            else
+            {
+                // An upgrade keeps the choices made last time; a first install uses the same defaults as the window.
+                bool upgrade = RegistryKeyExists(UninstallKey);
+                Install(!upgrade || TrayStartsAtSignIn(), !upgrade || File.Exists(DesktopLink), Log);
+            }
+            Log("Finished");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            try { Log("Failed: " + ex); } catch (Exception log) when (log is IOException or UnauthorizedAccessException) { }
+            return 1;
+        }
+    }
+
+    private static void Log(string message) => File.AppendAllText(Path.Combine(Data, "setup.log"), $"{DateTimeOffset.Now:o} {message}{Environment.NewLine}");
+
+    private static bool RegistryKeyExists(string path)
+    {
+        using var key = Registry.LocalMachine.OpenSubKey(path);
+        return key is not null;
+    }
+
+    private static bool TrayStartsAtSignIn()
+    {
+        using var run = Registry.LocalMachine.OpenSubKey(RunKey);
+        return run?.GetValue("Printly") is not null;
+    }
+
+    /// <summary>False when nobody is signed in to this session (for example a deployment tool running as SYSTEM).</summary>
+    private static bool HasDesktop()
+    {
+        using var self = Process.GetCurrentProcess();
+        return Process.GetProcessesByName("explorer").Any(p => p.SessionId == self.SessionId);
     }
 
     private static void Install(bool startTray, bool desktopShortcut, Action<string> status)
@@ -98,7 +155,7 @@ public partial class SetupWindow : Window
         if (!WaitForServiceState("RUNNING", TimeSpan.FromSeconds(30))) throw new InvalidOperationException($"The Printly service did not start. See {Path.Combine(Data, "protocol.log")}.");
 
         status("Adding shortcuts…");
-        using (var run = Registry.LocalMachine.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+        using (var run = Registry.LocalMachine.CreateSubKey(RunKey))
         {
             if (startTray) run.SetValue("Printly", $"\"{TrayExe}\"");
             else run.DeleteValue("Printly", false);
@@ -106,9 +163,8 @@ public partial class SetupWindow : Window
         Directory.CreateDirectory(CommonMenu);
         Shortcut(Path.Combine(CommonMenu, "Printly.lnk"), TrayExe, "");
         Shortcut(Path.Combine(CommonMenu, "Uninstall Printly.lnk"), uninstaller, "--uninstall");
-        string desktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Printly.lnk");
-        if (desktopShortcut) Shortcut(desktop, TrayExe, ""); else if (File.Exists(desktop)) File.Delete(desktop);
-        using (var registration = Registry.LocalMachine.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Printly"))
+        if (desktopShortcut) Shortcut(DesktopLink, TrayExe, ""); else if (File.Exists(DesktopLink)) File.Delete(DesktopLink);
+        using (var registration = Registry.LocalMachine.CreateSubKey(UninstallKey))
         {
             registration.SetValue("DisplayName", "Printly");
             registration.SetValue("DisplayVersion", Version);
@@ -116,41 +172,38 @@ public partial class SetupWindow : Window
             registration.SetValue("InstallLocation", Target);
             registration.SetValue("DisplayIcon", TrayExe);
             registration.SetValue("UninstallString", $"\"{uninstaller}\" --uninstall");
+            registration.SetValue("QuietUninstallString", $"\"{uninstaller}\" --uninstall --silent");
             registration.SetValue("NoModify", 1);
             registration.SetValue("NoRepair", 1);
             registration.SetValue("EstimatedSize", (int)(Directory.EnumerateFiles(Target, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) / 1024));
         }
         // Start the tray as the signed-in user, not elevated: explorer.exe launches it with the user's normal token.
-        if (startTray) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{TrayExe}\"") { UseShellExecute = false });
+        if (startTray && HasDesktop()) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{TrayExe}\"") { UseShellExecute = false });
     }
 
-    private async Task UninstallAsync()
+    private static void Uninstall(Action<string> status)
     {
-        await Task.Run(() =>
+        status("Stopping Printly…");
+        StopTrays();
+        if (ServiceExists())
         {
-            Dispatcher.Invoke(() => Status.Text = "Stopping Printly…");
-            StopTrays();
-            if (ServiceExists())
-            {
-                Sc($"stop {ServiceName}", allowFailure: true);
-                WaitForServiceState("STOPPED", TimeSpan.FromSeconds(30));
-                Sc($"delete {ServiceName}", allowFailure: true);
-            }
-            Dispatcher.Invoke(() => Status.Text = "Removing firewall rules and shortcuts…");
-            string remover = Path.Combine(Target, "remove-firewall.ps1");
-            if (File.Exists(remover)) Run("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File \"{remover}\"", allowFailure: true);
-            using (var run = Registry.LocalMachine.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) run.DeleteValue("Printly", false);
-            Registry.LocalMachine.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Printly", false);
-            foreach (var link in new[] { Path.Combine(CommonMenu, "Printly.lnk"), Path.Combine(CommonMenu, "Uninstall Printly.lnk"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Printly.lnk") })
-                if (File.Exists(link)) File.Delete(link);
-            if (Directory.Exists(CommonMenu) && !Directory.EnumerateFileSystemEntries(CommonMenu).Any()) Directory.Delete(CommonMenu);
-        });
+            Sc($"stop {ServiceName}", allowFailure: true);
+            WaitForServiceState("STOPPED", TimeSpan.FromSeconds(30));
+            Sc($"delete {ServiceName}", allowFailure: true);
+        }
+        status("Removing firewall rules and shortcuts…");
+        string remover = Path.Combine(Target, "remove-firewall.ps1");
+        if (File.Exists(remover)) Run("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File \"{remover}\"", allowFailure: true);
+        using (var run = Registry.LocalMachine.CreateSubKey(RunKey)) run.DeleteValue("Printly", false);
+        Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, false);
+        foreach (var link in new[] { Path.Combine(CommonMenu, "Printly.lnk"), Path.Combine(CommonMenu, "Uninstall Printly.lnk"), DesktopLink })
+            if (File.Exists(link)) File.Delete(link);
+        if (Directory.Exists(CommonMenu) && !Directory.EnumerateFileSystemEntries(CommonMenu).Any()) Directory.Delete(CommonMenu);
+
         // This fixed folder is the only recursive removal target; wait until this uninstaller (inside it) exits.
         string escaped = Target.Replace("'", "''");
         string command = $"Wait-Process -Id {Environment.ProcessId} -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '{escaped}' -Recurse -Force";
         Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -EncodedCommand " + Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(command))) { UseShellExecute = false, CreateNoWindow = true });
-        busy = false;
-        Close();
     }
 
     /// <summary>Printly 0.2 was a per-user tray app. Quit it, remove its autostart and shortcuts, and delete its folder.</summary>
