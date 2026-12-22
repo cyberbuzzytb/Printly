@@ -56,3 +56,26 @@ jobs:
           path: site
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  try-apt:
+    name: Install from the live apt source
+    runs-on: ubuntu-latest
+    needs: deploy
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'debian:13', 'ubuntu:22.04', 'ubuntu:24.04']
+    steps:
+      - name: Paste the command from the website on a clean system
+        run: |
+          # The website keeps old files for a few minutes after a change.
+          for try in 1 2 3; do
+            docker run --rm ${{ matrix.image }} sh -euc '
+              apt-get update -qq && apt-get install -yqq wget >/dev/null
+              wget -qO- https://cyberbuzzytb.github.io/Printly/install.sh > /tmp/install.sh
+              sh /tmp/install.sh
+              apt-cache policy printly
+              printly --version' && exit 0
+            sleep 60
+          done
+          exit 1
