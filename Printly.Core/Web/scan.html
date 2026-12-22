@@ -86,15 +86,28 @@
     $("scan").disabled = false;
   });
 
-  (async () => {
-    render();
+  // A printer that was asleep or just plugged in takes a moment to appear, so keep looking for a few minutes.
+  let looks = 0, looking = false, found = false;
+  async function findScanners() {
+    if (document.hidden || looking || found) return; // the page coming back into view starts it again
+    looking = true;
+    let again = false;
     try {
-      const found = await (await ask("/scan/scanners")).json();
-      $("scanner").replaceChildren(...found.map(s => new Option(s.name, s.id)));
-      if (!found.length) { $("scanner").add(new Option("No scanner found")); say("No scanner found. Check that it is on and connected to the PC, then reload this page.", true); return; }
-      $("scanner").disabled = found.length < 2; $("scan").disabled = false;
+      const list = await (await ask("/scan/scanners")).json();
+      found = list.length > 0;
+      $("scanner").replaceChildren(...(found ? list.map(s => new Option(s.name, s.id)) : [new Option("No scanner found")]));
+      $("scanner").disabled = list.length < 2; $("scan").disabled = !found;
+      again = !found && ++looks < 20;
+      say(found ? "" : again ? "The PC can't see a scanner right now. Check that the printer is on and its cable is plugged into the PC. This page keeps looking."
+        : "No scanner found. Check that it is on and connected to the PC, then reload this page.", !found);
     } catch (e) { $("scanner").replaceChildren(new Option("No scanner")); say(e.message, true); }
-  })();
+    looking = false;
+    if (again) setTimeout(findScanners, 8000);
+  }
+  document.addEventListener("visibilitychange", findScanners);
+
+  render();
+  findScanners();
 })();
 </script>
 </body>

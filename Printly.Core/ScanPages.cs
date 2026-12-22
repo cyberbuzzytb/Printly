@@ -48,7 +48,7 @@ internal static class ScanPages
             {
                 var options = new ScanOptions(query.GetValueOrDefault("scanner", ""), query.GetValueOrDefault("color") != "0", int.TryParse(query.GetValueOrDefault("dpi"), out int dpi) ? dpi : 0);
                 string id = await desk.ScanAsync(options, token);
-                log($"SCAN done color={options.Color} dpi={options.Dpi}");
+                log($"SCAN done color={options.Color} asked-dpi={options.Dpi}");
                 return Text(200, id);
             }
             if (!read && path.StartsWith("/scan/forget/", StringComparison.Ordinal)) { desk.Forget(path["/scan/forget/".Length..]); return Text(200, "ok"); }
