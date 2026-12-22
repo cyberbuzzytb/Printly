@@ -123,6 +123,26 @@ public class ScanTests
         });
     }
 
+    [Fact]
+    public async Task PagesCarryTheHomeScreenIcon()
+    {
+        var (service, _) = Ipp.Service(Ipp.Color);
+        await Serve(service, async client =>
+        {
+            foreach (string page in new[] { "/", "/setup", "/flip" }) Assert.Contains("rel=\"apple-touch-icon\" href=\"/icon.png\"", await client.GetStringAsync(page));
+            foreach (string icon in new[] { "/icon.png", "/icon-512.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/favicon.ico" })
+            {
+                using var response = await client.GetAsync(icon);
+                Assert.Equal("image/png", response.Content.Headers.ContentType!.MediaType);
+                Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], (await response.Content.ReadAsByteArrayAsync())[..4]);
+            }
+            using var manifest = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync("/manifest.webmanifest"));
+            Assert.Equal("standalone", manifest.RootElement.GetProperty("display").GetString());
+            // Phones open the manifest's start address, so the flip page must not have one.
+            Assert.DoesNotContain("manifest.webmanifest", await client.GetStringAsync("/flip"));
+        });
+    }
+
     private static async Task Serve(IppPrinterService service, Func<HttpClient, Task> test)
     {
         await using var server = new IppHttpServer(service);

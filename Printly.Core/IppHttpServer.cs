@@ -206,6 +206,12 @@ public sealed class IppHttpServer : IAsyncDisposable
                     extraHeaders: "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\n");
                 return keepAlive;
             }
+            if (clean == "/manifest.webmanifest" || HomePage.IsIcon(clean))
+            {
+                var (type, file) = clean == "/manifest.webmanifest" ? ("application/manifest+json", HomePage.Manifest) : ("image/png", HomePage.Icon(clean));
+                await WriteResponseAsync(stream, 200, type, head.Method == "HEAD" ? [] : file, keepAlive, token, file.Length, extraHeaders: "Cache-Control: max-age=86400\r\n");
+                return keepAlive;
+            }
             if (clean is "/setup" or "/setup/")
             {
                 var guide = SetupPage.Render(service.Routes.Values.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase), service.HostName);
@@ -265,7 +271,7 @@ public sealed class IppHttpServer : IAsyncDisposable
         else await DrainAsync(stream, head, token);
 
         var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            + "<meta name=\"apple-mobile-web-app-title\" content=\"Printly flip\"><title>Printly: flip the pages</title>"
+            + "<meta name=\"apple-mobile-web-app-title\" content=\"Printly flip\"><meta name=\"application-name\" content=\"Printly flip\"><meta name=\"mobile-web-app-capable\" content=\"yes\"><title>Printly: flip the pages</title>" + HomePage.IconLinks
             + "<style>" + HomePage.Style + " section { border-top:1px solid var(--line); margin-top:1.2em; } a { color:var(--accent); } a.back { color:var(--muted); }</style>");
         int status = 200;
         if (code.Length == 0)

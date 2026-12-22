@@ -16,6 +16,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Web\scan.html" LogicalName="scan.html" />
     <EmbeddedResource Include="Web\setup.html" LogicalName="setup.html" />
+    <EmbeddedResource Include="Web\icon.png" LogicalName="icon.png" />
+    <EmbeddedResource Include="Web\icon-512.png" LogicalName="icon-512.png" />
     <InternalsVisibleTo Include="Printly.Core.Tests" />
   </ItemGroup>
 

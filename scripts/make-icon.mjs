@@ -1,4 +1,5 @@
-// Renders assets/printly.svg into assets/printly.png (256 px) and a multi-size assets/printly.ico.
+// Renders assets/printly.svg into assets/printly.png (256 px), a multi-size assets/printly.ico and the
+// phones' Home Screen icon, Printly.Core/Web/icon.png (192 px, also used by the website) and icon-512.png.
 // Needs Node.js and Playwright with Chromium: `npm i -g playwright && npx playwright install chromium`,
 // then `node scripts/make-icon.mjs`.
 import { chromium } from 'playwright';
@@ -20,9 +21,18 @@ for (const size of sizes) {
   frames.push({ size, png: await page.screenshot({ omitBackground: true }) });
   await page.close();
 }
+// Phones cut Home Screen icons to their own shape, so this one fills the whole square.
+async function phoneIcon(size) {
+  const page = await browser.newPage({ viewport: { width: size, height: size } });
+  await page.setContent(`<html><body style="margin:0">${svg.replace('<svg ', `<svg width="${size}" height="${size}" style="display:block" `).replace(' rx="116"', '')}</body></html>`);
+  return page.screenshot();
+}
+const small = await phoneIcon(192), large = await phoneIcon(512);
 await browser.close();
 
 writeFileSync(path.join(assets, 'printly.png'), frames.at(-1).png);
+for (const file of ['../Printly.Core/Web/icon.png', '../site/icon.png']) writeFileSync(path.join(assets, file), small);
+writeFileSync(path.join(assets, '../Printly.Core/Web/icon-512.png'), large);
 // ICO container with PNG-compressed frames (supported since Windows Vista).
 const header = Buffer.alloc(6 + 16 * frames.length);
 header.writeUInt16LE(0, 0); header.writeUInt16LE(1, 2); header.writeUInt16LE(frames.length, 4);
