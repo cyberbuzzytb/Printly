@@ -106,15 +106,19 @@ public static class MediaCatalog
 
 /// <summary>Choices the owner has taken away from phones: the printer's default is always used.</summary>
 [Flags]
-public enum PhoneLocks { None = 0, Paper = 1, Quality = 2, Color = 4, Sides = 8, Copies = 16 }
+public enum PhoneLocks { None = 0, Paper = 1, Quality = 2, Color = 4, Sides = 8, Copies = 16, PagesPerSheet = 32 }
 
 /// <summary>The protocol-facing description of one shared printer queue.</summary>
 public sealed record SharedPrinter
 {
     /// <summary>The operating system's queue name. Used for routing and job submission; never changes for a queue.</summary>
     public required string Name { get; init; }
-    /// <summary>Pages printed on each side of a sheet: 1, 2 or 4.</summary>
+    /// <summary>Pages printed on each side of a sheet when the phone doesn't choose: 1, 2 or 4.</summary>
     public int PagesPerSheet { get; init; } = 1;
+    /// <summary>What phones can choose from: only the default when the owner locked it or the printer saves files.</summary>
+    public IReadOnlyList<int> PagesPerSheetChoices => SavesFiles || Locks.HasFlag(PhoneLocks.PagesPerSheet) ? [PagesPerSheet] : [1, 2, 4];
+    /// <summary>Jobs become files, saved the way the phone sent them.</summary>
+    public bool SavesFiles { get; init; }
     /// <summary>What phones see. Defaults to the queue name; the owner can rename it on the settings page.</summary>
     public string? DisplayName { get; init; }
     public string Title => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;

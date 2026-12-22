@@ -22,7 +22,7 @@ public sealed class IppPrinterService
     public static readonly string[] UrfCapabilitiesBase = ["W8", "CP1", "IS1", "OB10", "PQ3-4-5", "MT1-2-3-4-5-6", "DM1"];
     private static readonly int[] Operations = [IppOperation.PrintJob, IppOperation.ValidateJob, IppOperation.CreateJob, IppOperation.SendDocument,
         IppOperation.CancelJob, IppOperation.GetJobAttributes, IppOperation.GetJobs, IppOperation.GetPrinterAttributes];
-    private static readonly string[] JobTemplate = ["copies", "media", "media-col", "orientation-requested", "page-ranges", "print-color-mode", "print-quality", "print-scaling", "sides"];
+    private static readonly string[] JobTemplate = ["copies", "media", "media-col", "number-up", "orientation-requested", "page-ranges", "print-color-mode", "print-quality", "print-scaling", "sides"];
     private static readonly HashSet<string> PrinterDescriptionGroupNames = ["all", "printer-description", "job-template"];
     private static readonly HashSet<string> JobDescriptionGroupNames = ["all", "job-description", "job-template"];
 
@@ -275,6 +275,11 @@ public sealed class IppPrinterService
         return "application/octet-stream";
     }
 
+    /// <summary>The print choices a phone sent, for the log: " copies=1 number-up=2". Empty when it sent none.</summary>
+    internal static string Choices(IppMessage request) => string.Concat(JobTemplate
+        .Select(name => request.Find(IppTag.JobGroup, name)).OfType<IppAttribute>()
+        .Select(a => $" {a.Name}={a.String ?? a.Int?.ToString() ?? "(set)"}"));
+
     private PrintOptions ParseOptions(IppMessage request, SharedPrinter printer, IppMessage response, out bool substituted)
     {
         bool changed = false;
@@ -327,6 +332,9 @@ public sealed class IppPrinterService
         int quality = printer.DefaultQuality;
         if (Open(PhoneLocks.Quality, "print-quality") is { } q) { if (q.Int is int n and >= 3 and <= 5) quality = n; else Unsupported(q); }
 
+        int perSheet = printer.PagesPerSheet;
+        if (Open(PhoneLocks.PagesPerSheet, "number-up") is { } nu) { if (nu.Int is int n && printer.PagesPerSheetChoices.Contains(n)) perSheet = n; else Unsupported(nu); }
+
         string scaling = "auto";
         if (Job("print-scaling") is { } ps) { string v = ps.String ?? ""; if (v is "auto" or "auto-fit" or "fill" or "fit" or "none") scaling = v; else Unsupported(ps); }
 
@@ -345,7 +353,7 @@ public sealed class IppPrinterService
         substituted = changed;
         return new PrintOptions(copies, sides, color, media, orientation, quality, scaling, ranges,
             ManualDuplex: printer.ManualDuplex, BacksReversed: printer.BacksReversed, BacksRotated: printer.BacksRotated, DriverFlipGuide: printer.DriverFlipGuide,
-            PagesPerSheet: printer.PagesPerSheet);
+            PagesPerSheet: perSheet);
     }
 
     private static void UnsupportedValue(IppMessage response, string name, IppValue value) => response.Group(IppTag.UnsupportedGroup).Add(name, value);
@@ -403,6 +411,7 @@ public sealed class IppPrinterService
         if (W("time-at-processing")) group.Add("time-at-processing", job.ProcessingAt is long p ? Int((int)p) : NoValue());
         if (W("time-at-completed")) group.Add("time-at-completed", job.CompletedAt is long c ? Int((int)c) : NoValue());
         if (W("copies")) group.Add("copies", Int(job.Options.Copies));
+        if (W("number-up")) group.Add("number-up", Int(job.Options.PagesPerSheet));
         if (W("media")) group.Add("media", Str(IppTag.Keyword, job.Options.Media));
         if (W("sides")) group.Add("sides", Str(IppTag.Keyword, job.Options.Sides));
         if (W("print-color-mode")) group.Add("print-color-mode", Str(IppTag.Keyword, job.Options.ColorMode));
@@ -468,6 +477,8 @@ public sealed class IppPrinterService
             Make("orientation-requested-default", Int(3, IppTag.Enum)),
             Make("orientation-requested-supported", Int(3, IppTag.Enum), Int(4, IppTag.Enum), Int(5, IppTag.Enum), Int(6, IppTag.Enum)),
             Make("page-ranges-supported", Bool(true)),
+            Make("number-up-default", Int(printer.PagesPerSheet)),
+            Make("number-up-supported", printer.PagesPerSheetChoices.Select(n => Int(n)).ToArray()),
             Make("print-scaling-default", Str(IppTag.Keyword, "auto")),
             Make("print-scaling-supported", new[] { "auto", "auto-fit", "fill", "fit", "none" }.Select(k => Str(IppTag.Keyword, k)).ToArray()),
             Make("media-default", Str(IppTag.Keyword, printer.EffectiveDefaultMedia)),

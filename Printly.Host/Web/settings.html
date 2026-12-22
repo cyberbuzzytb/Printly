@@ -282,7 +282,7 @@
       set("Paper size", select(p.mediaChoices.map(m => [m.pwg, m.label]), p.media, v => update(p.name, { media: v }))),
       set("Quality", select([[3, "Draft"], [4, "Normal"], [5, "Best"]], p.quality, v => update(p.name, { quality: Number(v) }))),
       set("Pages per sheet", select([[1, "1 page"], [2, "2 pages"], [4, "4 pages"]], p.pagesPerSheet, v => update(p.name, { pagesPerSheet: Number(v) }))));
-    if (p.pagesPerSheet > 1) body.append(el("div", { className: "sub", style: "margin-top:-4px", textContent: "The preview on your phone won't show this. Leave the phone's own setting at 1." }));
+    if (p.pagesPerSheet > 1) body.append(el("div", { className: "sub", style: "margin-top:-4px", textContent: "The preview on your phone won't show this." }));
     if (p.isColor) body.append(setting("Always print in black and white", switchFor(p.alwaysMonochrome, "Always print in black and white", "mono " + p.name, on => update(p.name, { alwaysMonochrome: on })), "mono row " + p.name));
     if (!advanced) body.append(el("div", { style: "margin-top:8px" }, opener(openedMore, p.name, "More options", "more")));
     card.append(body);
@@ -296,7 +296,7 @@
     more.append(set("Copies", copies), renderPapers(p));
 
     const open = el("div", { className: "row", style: "gap:0 20px" });
-    const choices = [[1, "Paper size"], [2, "Quality"], [16, "Copies"]];
+    const choices = [[1, "Paper size"], [2, "Quality"], [16, "Copies"], [32, "Pages per sheet"]];
     if (p.isColor && !p.alwaysMonochrome) choices.push([4, "Color"]);
     if (twoSided) choices.push([8, "One or both sides"]);
     for (const [bit, label] of choices) {
@@ -325,7 +325,7 @@
         check(p.backsRotated, "Turn the back sides upside down (if they come out the wrong way up)", v => ({ backsRotated: v })),
         note("On your iPhone, open http://" + state.host + ":" + state.port + "/flip once and add it to your Home Screen (Share, then Add to Home Screen). The Continue button appears there when the fronts are done.")));
     }
-    tech.append(note("Pages per sheet and always black and white are applied by Printly to every job. The other choices are used when the phone does not send its own, and always where you unticked them under Phones can change."));
+    tech.append(note("Always black and white is applied to every job. The other choices are used when the phone does not send its own, and always where you unticked them under Phones can change."));
     more.append(tech);
     return card;
   }

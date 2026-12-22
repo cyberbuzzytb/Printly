@@ -18,6 +18,33 @@ public class EverydayPrintingTests
         Assert.Equal(2, job!.Options.PagesPerSheet);
     }
 
+    [Theory]
+    [InlineData(1, PhoneLocks.None, 4, 4)]
+    [InlineData(2, PhoneLocks.None, 1, 1)]
+    [InlineData(2, PhoneLocks.PagesPerSheet, 4, 2)]
+    [InlineData(2, PhoneLocks.None, 9, 2)]
+    public async Task PhonesCanChoosePagesPerSheet(int usual, PhoneLocks locks, int asked, int printed)
+    {
+        var printer = Color with { PagesPerSheet = usual, Locks = locks };
+        var (service, sink) = Service(printer);
+        var attributes = service.PrinterAttributes(printer).ToDictionary(x => x.Name);
+        Assert.Equal(usual, attributes["number-up-default"].Int);
+        Assert.Equal(locks == PhoneLocks.None ? [1, 2, 4] : [usual], attributes["number-up-supported"].Values.Select(v => v.AsInt()!.Value));
+        Assert.Contains("number-up", attributes["job-creation-attributes-supported"].Strings);
+
+        Send(service, Request(IppOperation.PrintJob, Uri, jobAttributes: g => g.Add("number-up", IppValue.Int(asked))), Pdf);
+        var job = await Eventually(() => sink.Jobs.FirstOrDefault(), j => j is not null);
+        Assert.Equal(printed, job!.Options.PagesPerSheet);
+    }
+
+    [Fact]
+    public void SavingFilesOffersOnePagePerSheet()
+    {
+        var printer = Color with { SavesFiles = true };
+        var (service, _) = Service(printer);
+        Assert.Equal(1, Assert.Single(service.PrinterAttributes(printer).First(a => a.Name == "number-up-supported").Values).AsInt());
+    }
+
     [Fact]
     public async Task LockedChoicesAreHiddenAndIgnored()
     {

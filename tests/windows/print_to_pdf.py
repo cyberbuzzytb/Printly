@@ -144,6 +144,10 @@ try:
     check("sideways pages stacked on an upright sheet", doc.page_count == 1 and mm == [210, 297], mm)
     tones = shades(doc[0], 1, 2); check("in order", tones == sorted(tones) and tones[-1] - tones[0] > 25, tones)
 
+    settings(pagesPerSheet=1)
+    doc, mm = finish("two-per-sheet-chosen-on-phone", print_from_phone(landscape_pages(2), number_up=(0x21, struct.pack(">i", 2))))
+    check("the phone's own choice of two per sheet", doc.page_count == 1 and mm == [210, 297], mm)
+
     settings(pagesPerSheet=4)
     doc, mm = test_page("four-per-sheet")
     check("four pages on one upright sheet", doc.page_count == 1 and mm == [210, 297], mm)

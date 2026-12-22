@@ -181,7 +181,7 @@ public sealed class IppHttpServer : IAsyncDisposable
             try
             {
                 var request = IppCodec.Parse(body);
-                log($"IPP remote={remote} v={request.Major}.{request.Minor} op=0x{request.Code:X4} id={request.RequestId} uri={request.String("printer-uri") ?? request.String("job-uri")} format={request.String("document-format")} bytes={body.Length - request.DataOffset}");
+                log($"IPP remote={remote} v={request.Major}.{request.Minor} op=0x{request.Code:X4} id={request.RequestId} uri={request.String("printer-uri") ?? request.String("job-uri")} format={request.String("document-format")} bytes={body.Length - request.DataOffset}{IppPrinterService.Choices(request)}");
                 var response = service.Handle(request, body, new IppRequestContext(path, head.Host, remote));
                 log($"IPP-RESPONSE id={request.RequestId} status=0x{response.Code:X4} message={response.String("status-message")}");
                 reply = IppCodec.Encode(response);

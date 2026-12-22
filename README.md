@@ -27,9 +27,10 @@ The small Printly icon in the notification area gives quick controls: **Open set
 
 - turn sharing and individual printers on or off;
 - set per-printer defaults for paper size, color, one/two-sided, quality and copies (choices made on the phone win, unless you turn that off);
-- decide what **phones can change** for each printer: paper size, quality, color, two-sided and copies. Anything you untick always follows your setting;
+- decide what **phones can change** for each printer: paper size, quality, color, two-sided, copies and pages per sheet. Anything you untick always follows your setting;
 - rename a printer and set its location as phones see them (for example "Kitchen printer"); renaming never breaks phones that already added it;
-- print **2 or 4 pages on each side** of the sheet, or **always in black and white** to save color ink; both apply to every job on that printer;
+- print **2 or 4 pages on each side** of the sheet, chosen here for every phone or on the phone itself if its print screen offers it;
+- print **always in black and white** to save color ink;
 - add **custom paper sizes** in inches or centimeters, which phones can then pick. Some printer drivers refuse sizes they don't know;
 - turn on the **scan page**, a web page your phone opens to scan with the PC's scanner and save a PDF or photo, with no app. On Windows someone must be signed in to the PC, because Windows doesn't let background services use scanners. It is off by default; while it is on, anyone on your network can use it. Scans stay in memory and are forgotten after 30 minutes;
 - turn on **Save as PDF**, a printer that saves what you print from your phone into a folder on this PC (default `C:\Users\Public\Documents\Printly`; pick a OneDrive, Dropbox or Google Drive folder to sync it). It is off until you turn it on. Anyone with an account on the PC can open files in the default Public folder, so choose a private folder if that matters;

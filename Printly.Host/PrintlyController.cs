@@ -161,6 +161,7 @@ public sealed class PrintlyController : BackgroundService
                 Location = SaveFolderPath,
                 IsColor = true,
                 IsDuplex = false,
+                SavesFiles = true,
                 DefaultMedia = MediaCatalog.FallbackPwg,
                 DefaultQuality = 5,
                 StatusMessage = "Ready",
@@ -505,7 +506,7 @@ public sealed class PrintlyController : BackgroundService
             if (update.Shared is bool on) saved.Shared = on;
             if (update.AlwaysMonochrome is bool mono) saved.AlwaysMonochrome = mono;
             if (update.PagesPerSheet is int perSheet) { if (perSheet is not (1 or 2 or 4)) return "Choose 1, 2 or 4 pages per sheet."; saved.PagesPerSheet = perSheet; }
-            if (update.Locks is { } locks) { if (((int)locks & ~31) != 0) return "Unknown choice."; saved.Locks = locks; }
+            if (update.Locks is { } locks) { if (((int)locks & ~63) != 0) return "Unknown choice."; saved.Locks = locks; }
             if (update.AddPaper is { } entry)
             {
                 if (MediaCatalog.FromOwner(entry.Width, entry.Height, entry.Unit) is not { } size) return "Enter a width and height between 1 cm and 120 cm (0.4 to 47 inches).";

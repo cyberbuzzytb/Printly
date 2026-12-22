@@ -59,7 +59,7 @@ public sealed class DesktopHandoffs(Action<string> log)
                 log($"DESKTOP job={request.JobId} not picked up by the tray; using Printly's flip prompt");
                 return false;
             }
-            log($"DESKTOP job={request.JobId} printing from the signed-in desktop");
+            log($"DESKTOP job={request.JobId} printing from the signed-in desktop, perSheet={request.Options.PagesPerSheet}");
             request.Report.Status?.Invoke("Printing. When the fronts are done, the printer's own window on the PC shows how to flip the pages.");
             HandoffResult result;
             handoff.Touch();
