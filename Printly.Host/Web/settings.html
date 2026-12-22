@@ -9,12 +9,12 @@
   @media (prefers-color-scheme: dark) { :root { --bg:#14131a; --card:#1d1b26; --text:#ece9f5; --muted:#9c98ad; --line:#2d2a3a; --accent:#0e9aa7; --accent-soft:#133336; } }
   * { box-sizing: border-box; }
   body { margin:0; font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:920px; margin:0 auto; padding:28px 20px 60px; }
+  main { max-width:680px; margin:0 auto; padding:28px 20px 60px; }
   header { display:flex; align-items:center; gap:14px; margin-bottom:22px; }
   header h1 { font-size:22px; margin:0; font-weight:650; letter-spacing:-.01em; }
   .pill { display:inline-flex; align-items:center; gap:7px; padding:4px 11px; border-radius:99px; background:var(--card); border:1px solid var(--line); font-size:13px; color:var(--muted); }
   .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); }
-  .dot.on { background:var(--ok); } .dot.bad { background:var(--bad); }
+  .dot.on { background:var(--ok); } .dot.bad { background:var(--bad); } .dot.warn { background:var(--warn); }
   .spacer { flex:1; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin-bottom:14px; }
   .row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
@@ -23,7 +23,7 @@
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:14px; }
   label.field { display:flex; flex-direction:column; gap:5px; font-size:12.5px; color:var(--muted); }
   textarea { resize:vertical; }
-  button[aria-pressed=true]:not(#advanced) { border-color:var(--accent); background:var(--accent-soft); }
+  button[aria-pressed=true]:not(.link) { border-color:var(--accent); background:var(--accent-soft); }
   select, textarea, input[type=number], input[type=text] { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
   button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:9px; padding:7px 14px; cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
@@ -45,11 +45,29 @@
   th { color:var(--muted); font-weight:500; font-size:12.5px; }
   pre { white-space:pre-wrap; word-break:break-all; font:12px/1.5 ui-monospace,Consolas,monospace; max-height:340px; overflow:auto; margin:0; }
   .muted-card { opacity:.65; }
-  details summary { cursor:pointer; color:var(--muted); }
-  h3 { font-size:14px; margin:20px 0 0; font-weight:600; }
+  summary { cursor:pointer; color:var(--muted); }
+  h3 { font-size:14px; margin:18px 0 0; font-weight:600; }
+  /* A setting: its name on the left, the control on the right. */
+  .set { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:44px; padding:5px 0; }
+  .set > select, .set > input[type=text] { width:230px; max-width:58%; flex:none; }
+  .set > input[type=number] { width:80px; flex:none; }
+  .body { border-top:1px solid var(--line); margin-top:14px; padding-top:8px; }
+  /* Everything that is not a printer: rows in one card that open in place. */
+  .list { padding:0; overflow:hidden; }
+  .item + .item { border-top:1px solid var(--line); }
+  .item > summary { display:flex; align-items:center; gap:10px; padding:14px 20px; color:var(--text); font-weight:600; list-style:none; }
+  .item > summary::-webkit-details-marker { display:none; }
+  .item > summary .sub { margin-left:auto; font-weight:400; }
+  .item > summary::after, .more::after { content:""; width:7px; height:7px; flex:none; border:solid var(--muted); border-width:0 2px 2px 0; transform:rotate(45deg) translate(-2px,-2px); }
+  .item > summary:not(:has(.sub))::after { margin-left:auto; }
+  .item[open] > summary::after, .more[aria-expanded=true]::after { transform:rotate(-135deg) translate(-2px,-2px); }
+  .item > summary:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .inside { padding:0 20px 18px; }
+  .more { display:inline-flex; align-items:center; gap:9px; }
+  .link { border:0; background:none; color:var(--muted); padding:7px 8px; font-size:13px; text-decoration:underline; text-underline-offset:3px; }
   h3 + .sub { margin-top:2px; }
   .intro { margin:-6px 4px 12px; }
-  .check { display:flex; align-items:flex-start; gap:9px; margin-top:12px; font-size:14px; }
+  .check { display:flex; align-items:flex-start; gap:9px; margin-top:10px; font-size:14px; }
   .check input { margin:3px 0 0; flex:none; }
   .tech { border-top:1px solid var(--line); margin-top:18px; }
   body:not(.advanced) .adv { display:none !important; }
@@ -63,41 +81,40 @@
     <h1><svg width="30" height="30" aria-hidden="true" style="vertical-align:-6px;margin-right:8px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"> <defs><linearGradient id="logoGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14B8A6"/><stop offset="1" stop-color="#0E7490"/></linearGradient></defs> <rect width="512" height="512" rx="116" fill="url(#logoGradient)"/> <g fill="none" stroke="#fff" stroke-linecap="round"> <path d="M176 150 a112 112 0 0 1 160 0" stroke-width="26" opacity=".55"/> <path d="M212 190 a60 60 0 0 1 88 0" stroke-width="26" opacity=".85"/> </g> <circle cx="256" cy="228" r="16" fill="#fff"/> <rect x="88" y="268" width="336" height="112" rx="30" fill="#fff"/> <rect x="148" y="330" width="216" height="22" rx="11" fill="#0E7490"/> <path d="M164 341 H348 V420 a20 20 0 0 1 -20 20 H184 a20 20 0 0 1 -20 -20 Z" fill="#fff" stroke="#0E7490" stroke-width="0"/> <path d="M196 376 H316 M196 404 H280" stroke="#99F6E4" stroke-width="14" stroke-linecap="round"/> <circle cx="380" cy="300" r="11" fill="#FBBF24"/> </svg>Printly</h1>
     <span class="pill"><span id="statusDot" class="dot"></span><span id="statusText">Connecting…</span></span>
     <span class="spacer"></span>
-    <label class="row sub" for="sharing">Printing from phones <span class="switch"><input id="sharing" type="checkbox"><span></span></span></label>
+    <label class="row sub" for="sharing">Phone printing <span class="switch"><input id="sharing" type="checkbox"><span></span></span></label>
   </header>
   <div id="banners"></div>
-  <div class="row" style="margin:0 4px 10px"><h2 style="margin:0">Printers</h2><span class="spacer"></span><button id="advanced" aria-pressed="false">Show technical details</button><button id="refresh">Look for new printers</button></div>
-  <div class="sub intro" style="margin-top:0">Switch on the printers you want to use from your phone. The phone has to be on the same Wi-Fi as this PC.</div>
   <div class="sub intro adv" id="hostLine"></div>
   <div id="printers"></div>
-  <h2>Set up a phone</h2>
-  <div id="setup"></div>
-  <h2>Scan to your phone</h2>
-  <div id="scanning"></div>
-  <h2>Save instead of printing</h2>
-  <div id="saveFolder"></div>
-  <div class="row" style="margin:32px 4px 10px"><h2 style="margin:0">Recent prints</h2><span class="spacer"></span><button id="history" class="adv">Download history (CSV)</button><button id="clearHistory">Clear history</button></div>
-  <div class="card" style="overflow-x:auto"><table><thead><tr><th>Time</th><th>Document</th><th>Printer</th><th class="adv">From</th><th>Result</th></tr></thead><tbody id="jobs"></tbody></table></div>
-  <h2 id="test">Test your printer</h2>
-  <div class="card">
-    <div class="sub">Print a test page, look at the paper, then tell us how it went. Reports from other printers help us fix Printly for everyone. The test uses the printer's settings above, so change pages per sheet, color or paper size first if you want to test those.</div>
-    <div class="row" style="margin-top:12px"><select id="testPrinter" aria-label="Printer to test"></select><button id="testPrint" class="primary">Print a test page</button><span id="testStatus" class="sub" role="status"></span></div>
-    <h3>How did it go?</h3>
-    <div class="row" style="margin-top:8px"><button id="testGood" aria-pressed="false">Everything looks right</button><button id="testBad" aria-pressed="false">Something is wrong</button></div>
-    <div id="testForm" hidden>
-      <div id="testProblems"></div>
-      <label class="field" style="margin-top:12px"><span id="testNotesLabel"></span><textarea id="testNotes" rows="3" maxlength="1500"></textarea></label>
-      <div class="row" style="margin-top:12px"><button id="testSend" class="primary">Open my report on GitHub</button><button id="testCopy">Copy it instead</button></div>
-      <div class="sub" style="margin-top:8px">Nothing is sent until you press Create on GitHub, where you need a free account. Reports are public. Yours has your answers, the printer's driver name and settings, and your Printly and system versions. You can add photos of the paper there.</div>
-    </div>
+  <div class="row" style="margin:-4px 0 18px"><button id="refresh" class="link">Look for new printers</button><span class="spacer"></span><span id="hiddenPrinters" class="sub"></span></div>
+  <div class="card list">
+    <details class="item"><summary>Set up a phone</summary><div class="inside" id="setup"></div></details>
+    <details class="item"><summary>Scan to your phone<span class="sub" id="scanState"></span></summary><div class="inside" id="scanning"></div></details>
+    <details class="item"><summary>Save as PDF<span class="sub" id="saveState"></span></summary><div class="inside" id="saveFolder"></div></details>
+    <details class="item"><summary>Test your printer</summary><div class="inside">
+      <div class="row"><select id="testPrinter" aria-label="Printer to test"></select><button id="testPrint" class="primary">Print a test page</button><span id="testStatus" class="sub" role="status"></span></div>
+      <h3>How did it look?</h3>
+      <div class="row" style="margin-top:8px"><button id="testGood" aria-pressed="false">Everything looks right</button><button id="testBad" aria-pressed="false">Something is wrong</button></div>
+      <div id="testForm" hidden>
+        <div id="testProblems"></div>
+        <label class="field" style="margin-top:12px"><span id="testNotesLabel"></span><textarea id="testNotes" rows="3" maxlength="1500"></textarea></label>
+        <div class="row" style="margin-top:12px"><button id="testSend" class="primary">Open my report on GitHub</button><button id="testCopy">Copy it instead</button></div>
+        <div class="sub" style="margin-top:8px">You check it there before you send it. Reports are public and show your answers, printer model, settings, and Printly and system versions.</div>
+      </div>
+    </div></details>
+    <details class="item"><summary>Recent prints</summary><div class="inside" style="overflow-x:auto">
+      <table><thead><tr><th>Time</th><th>Document</th><th>Printer</th><th class="adv">From</th><th>Result</th></tr></thead><tbody id="jobs"></tbody></table>
+      <div class="row" style="margin-top:12px"><button id="clearHistory">Clear history</button><button id="history" class="adv">Download history (CSV)</button></div>
+    </div></details>
+    <details class="item"><summary>Get help</summary><div class="inside">
+      <button id="diagnostics">Copy problem report</button>
+      <div class="sub" style="margin-top:8px">Paste it where you ask for help. It shows this PC's name and network addresses, so check it before you post it publicly.</div>
+      <details id="logBox" class="adv" style="margin-top:14px"><summary>Show protocol log</summary><pre id="log"></pre></details>
+    </div></details>
   </div>
-  <h2>Need help?</h2>
-  <div class="card">
-    <div class="row"><div class="sub" style="flex:1; min-width:220px">Copy a report about your printers and settings, then paste it where you ask for help. It doesn't include what you printed, but it has this PC's name, printer and folder names, and network addresses, so check it before you post it publicly.</div><button id="diagnostics">Copy problem report</button></div>
-    <details id="logBox" class="adv" style="margin-top:14px"><summary>Show protocol log</summary><pre id="log"></pre></details>
-  </div>
+  <div style="text-align:center"><button id="advanced" class="link" aria-pressed="false">Show technical details</button></div>
 </main>
-<footer class="sub" style="text-align:center;margin:-30px 0 30px">Printly by MiniTools.Team · Free and open source under the GNU GPL v3</footer>
+<footer class="sub" style="text-align:center;margin:-44px 0 30px">Printly by MiniTools.Team · Free and open source under the GNU GPL v3</footer>
 <div id="toast" role="status"></div>
 <script>
 "use strict";
@@ -107,7 +124,7 @@
   const token = sessionStorage.getItem("printly-token") || "";
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...children) => { const n = Object.assign(document.createElement(tag), props); for (const c of children) n.append(c); return n; };
-  let state = null, busy = false, advanced = false;
+  let state = null, busy = false, again = false, advanced = false;
   try { advanced = localStorage.getItem("printly-advanced") === "1"; } catch { }
 
   async function api(path, body) {
@@ -132,6 +149,15 @@
   // Boxes and fold-outs carry a key so the keyboard focus survives the page redrawing itself.
   const keyed = (node, key) => { node.dataset.key = key; return node; };
 
+  // One line: the name of a setting, then its control.
+  function setting(label, control, key) { return el(control.className === "switch" ? "div" : "label", { className: "set" }, el("span", { textContent: label }), keyed(control, key || label)); }
+
+  function switchFor(checked, label, key, onChange) {
+    const box = keyed(el("input", { type: "checkbox", checked, ariaLabel: label }), key);
+    box.addEventListener("change", () => onChange(box.checked));
+    return el("label", { className: "switch" }, box, el("span"));
+  }
+
   function field(label, control) { return el("label", { className: "field" }, label, control); }
 
   function text(value, placeholder, onChange, maxLength) {
@@ -142,8 +168,8 @@
 
   function renderSetup(s) {
     const [byName] = s.setupAddresses || [];
-    const card = el("div", { className: "card row", style: "gap:20px" });
-    if (!byName || !s.setupQr) { card.append(el("div", { className: "sub", textContent: "Turn on \"Printing from phones\" at the top to set up a phone." })); return card; }
+    const card = el("div", { className: "row", style: "gap:20px" });
+    if (!byName || !s.setupQr) { card.append(el("div", { className: "sub", textContent: "Turn on \"Phone printing\" at the top first." })); return card; }
     const ns = "http://www.w3.org/2000/svg", size = s.setupQr.size, svg = document.createElementNS(ns, "svg"), back = document.createElementNS(ns, "rect"), path = document.createElementNS(ns, "path");
     // Four empty units around the code, always dark on white: cameras need both.
     for (const [k, v] of [["viewBox", `-4 -4 ${size + 8} ${size + 8}`], ["width", 150], ["height", 150], ["role", "img"], ["aria-label", "QR code that opens the phone setup guide"], ["shape-rendering", "crispEdges"]]) svg.setAttribute(k, v);
@@ -151,54 +177,41 @@
     path.setAttribute("d", s.setupQr.path); path.setAttribute("fill", "#000");
     svg.append(back, path);
     card.append(svg, el("div", { style: "flex:1; min-width:220px" }, el("div", { className: "name", textContent: "Scan this with the phone's camera" }),
-      el("div", { className: "sub", textContent: "It opens a step by step guide to the first print. iPhones need no app. If an Android phone doesn't find the printer, the guide helps with the free Mopria app." }),
+      el("div", { className: "sub", textContent: "It opens a short guide. The phone has to be on the same Wi-Fi as this PC." }),
       el("div", { className: "sub", style: "margin-top:8px", textContent: "Or open " + byName })));
     return card;
   }
 
   function renderScanning(s) {
-    const toggle = el("input", { type: "checkbox", checked: s.scanEnabled, ariaLabel: "Let phones scan" });
-    toggle.addEventListener("change", async () => { try { await api("/api/scan", { enabled: toggle.checked }); toast("Saved"); } catch (e) { toast(e.message); } load(); });
-    const card = el("div", { className: "card" + (s.scanEnabled ? "" : " muted-card") },
-      el("div", { className: "row" },
-        el("div", { style: "flex:1; min-width:0" }, el("div", { className: "name", textContent: "Scan page" }),
-          el("div", { className: "sub", textContent: "Scan with this PC's scanner and get the PDF or photo on your phone. No app needed. Anyone on your Wi-Fi can use it while it is on." })),
-        el("label", { className: "switch" }, toggle, el("span"))));
+    const card = el("div", {}, setting("Let phones scan with this PC's scanner", switchFor(s.scanEnabled, "Let phones scan", "scan", async on => { try { await api("/api/scan", { enabled: on }); toast("Saved"); } catch (e) { toast(e.message); } load(true); })));
     if (s.scanEnabled) {
       const [byName, ...byNumber] = s.scanAddresses || [];
-      card.append(el("div", { style: "margin-top:12px", textContent: byName ? "On your phone, open " + byName : "Turn on \"Printing from phones\" at the top to use the scan page." }));
-      if (byNumber.length) card.append(el("div", { className: "sub", textContent: "If that doesn't open, try " + byNumber.join(" or ") }));
+      card.append(el("div", { textContent: byName ? "On your phone, open " + byName : "Turn on \"Phone printing\" at the top first." }));
+      if (byNumber.length) card.append(el("div", { className: "sub", textContent: "Or " + byNumber.join(" or ") }));
     }
+    card.append(el("div", { className: "sub", style: "margin-top:6px", textContent: "Anyone on your Wi-Fi can use it while it is on." }));
     return card;
   }
 
   async function updateSaveFolder(change) {
     try { await api("/api/save-folder", change); toast("Saved"); }
     catch (e) { toast(e.message); }
-    await load();
+    await load(true);
   }
 
   function renderSaveFolder(f) {
-    const toggle = el("input", { type: "checkbox", checked: f.enabled, ariaLabel: "Share the Save as PDF printer" });
-    toggle.addEventListener("change", () => updateSaveFolder({ enabled: toggle.checked }));
-    const card = el("div", { className: "card" + (f.enabled ? "" : " muted-card") },
-      el("div", { className: "row" },
-        el("div", { style: "flex:1; min-width:0" }, el("div", { className: "name", textContent: "Save as PDF" }),
-          el("div", { className: "sub", textContent: "Adds a printer to your phone that saves a PDF or photo on this PC and uses no paper." })),
-        el("label", { className: "switch" }, toggle, el("span"))));
-    const own = f.folder === f.defaultFolder ? "" : f.folder;
-    card.append(el("div", { className: "grid" + (f.enabled ? "" : " adv") },
-      field("Name on your phone", text(f.displayName, f.sharedAs, v => updateSaveFolder({ displayName: v }), 60)),
-      field("Save to this folder", text(own, f.defaultFolder, v => updateSaveFolder({ folder: v }), 260))));
-    if (f.enabled) card.append(el("div", { className: "sub", style: "margin-top:10px", textContent: "Tip: choose a OneDrive, Dropbox or Google Drive folder to get the files on all your devices." }));
-    card.append(el("div", { className: "sub adv", style: "margin-top:6px", textContent: "Files go to " + f.folder + ". PDFs and photos are saved as sent; iPhone raster prints become PDFs." }));
+    const card = el("div", {}, setting("Save prints to this PC instead of on paper", switchFor(f.enabled, "Save as PDF", "save", on => updateSaveFolder({ enabled: on }))));
+    if (f.enabled || advanced) card.append(
+      setting("Name on your phone", text(f.displayName, f.sharedAs, v => updateSaveFolder({ displayName: v }), 60), "save name"),
+      setting("Folder", text(f.folder === f.defaultFolder ? "" : f.folder, f.defaultFolder, v => updateSaveFolder({ folder: v }), 260), "save folder"),
+      el("div", { className: "sub adv", style: "margin-top:6px", textContent: "Files go to " + f.folder + ". PDFs and photos are saved as sent; iPhone raster prints become PDFs." }));
     return card;
   }
 
   async function update(name, change) {
     try { await api("/api/printer", Object.assign({ name }, change)); toast("Saved"); }
     catch (e) { toast(e.message); }
-    await load();
+    await load(true);
   }
 
   // Typed but not yet added sizes survive the page redrawing itself.
@@ -218,11 +231,12 @@
         await api("/api/printer", { name: p.name, addPaper: { width: Number(d.width), height: Number(d.height), unit: d.unit } });
         d.width = d.height = ""; toast("Size added");
       } catch (e) { toast(e.message); }
-      await load();
+      await load(true);
     });
     const own = (p.customPapers || []).length;
-    const out = el("details", { style: "margin-top:16px", open: !!paperOpen[p.name] }, keyed(el("summary", { textContent: "Add your own paper size" + (own ? " (" + own + " added)" : "") }), "paper " + p.name),
-      el("div", { className: "sub", style: "margin-top:8px", textContent: "Your phone can pick these sizes too, but Android's built-in printing lists only common sizes. For other sizes there, set the size as your usual choice and untick Paper size under Phones can change. Some printers refuse sizes they don't know." }),
+    const out = el("details", { style: "margin-top:10px", open: !!paperOpen[p.name] }, keyed(el("summary", { textContent: "Add your own paper size" + (own ? " (" + own + " added)" : "") }), "paper " + p.name),
+      el("div", { className: "sub adv", style: "margin-top:8px", textContent: "Phones can pick these sizes too, but Android's built-in printing lists only common sizes. For other sizes there, set the size as your usual choice and untick Paper size under Phones can change." }),
+      el("div", { className: "sub", style: "margin-top:8px", textContent: "Some printers refuse sizes they don't know." }),
       el("div", { className: "row", style: "margin-top:6px" }, box("width", "Width"), "×", box("height", "Height"), unit, add));
     out.addEventListener("toggle", () => { paperOpen[p.name] = out.open; });
     for (const m of p.customPapers || []) {
@@ -233,24 +247,27 @@
     return out;
   }
 
+  const opened = {}, openedMore = {}; // which printers are open, by name
+  function opener(map, name, label, key) {
+    const b = keyed(el("button", { className: "more", textContent: label, ariaExpanded: String(!!map[name]) }), key + " " + name);
+    b.addEventListener("click", () => { map[name] = !map[name]; load(true); });
+    return b;
+  }
+
   function renderPrinter(p) {
-    const toggle = keyed(el("input", { type: "checkbox", checked: p.shared, ariaLabel: "Print to " + p.name + " from phones" }), "share " + p.name);
-    toggle.addEventListener("change", () => update(p.name, { shared: toggle.checked }));
-    const tags = el("span", { className: "row adv" });
-    if (p.isColor) tags.append(el("span", { className: "tag", textContent: "Color" }));
-    if (p.isDuplex) tags.append(el("span", { className: "tag", textContent: "Two-sided" }));
-    if (p.isVirtual) tags.append(el("span", { className: "tag", textContent: "Virtual" }));
-    if (p.isConnection) tags.append(el("span", { className: "tag", textContent: "Network connection" }));
+    const problem = p.status && p.status !== "Ready";
+    const settings = opener(opened, p.name, "Settings", "open");
+    settings.ariaLabel = "Settings for " + p.name;
     const card = el("div", { className: "card" + (p.shared ? "" : " muted-card") },
-      el("div", { className: "row" },
-        el("div", { style: "flex:1; min-width:0" }, el("div", { className: "name", textContent: p.name }),
-          p.status ? el("div", { className: "sub", textContent: p.status }) : "",
-          el("div", { className: "sub adv", textContent: [p.driver, p.location].filter(Boolean).join(" · ") }),
-          p.shared && p.sharedAs !== p.name ? el("div", { className: "sub adv", textContent: "Your phone shows it as " + p.sharedAs }) : ""),
-        tags,
-        el("label", { className: "switch" }, toggle, el("span"))));
+      el("div", { className: "row", style: "flex-wrap:nowrap" },
+        el("div", { style: "flex:1; min-width:0" }, el("div", { className: "name", textContent: p.displayName || p.name }),
+          el("div", { className: "sub" }, el("span", { className: "dot " + (!p.shared ? "" : problem ? "warn" : "on"), style: "display:inline-block; margin-right:7px" }), p.shared ? p.status || "Ready" : "Off"),
+          el("div", { className: "sub adv", textContent: [p.name, p.driver, p.location, p.isColor ? "color" : "", p.isDuplex ? "two-sided" : "", p.isVirtual ? "virtual" : "", p.isConnection ? "network connection" : ""].filter(Boolean).join(" · ") }),
+          p.shared ? el("div", { className: "sub adv", textContent: "Your phone shows it as " + p.sharedAs }) : ""),
+        p.shared ? settings : "",
+        switchFor(p.shared, "Print to " + p.name + " from phones", "share " + p.name, on => update(p.name, { shared: on }))));
     if (p.driverAdvice) card.append(el("div", { className: "banner warn", style: "margin:10px 0 0", textContent: p.driverAdvice }));
-    if (!p.shared) return card;
+    if (!p.shared || !opened[p.name]) return card;
 
     const check = (checked, label, change) => {
       const c = keyed(el("input", { type: "checkbox", checked }), label + " " + p.name);
@@ -258,29 +275,27 @@
       return el("label", { className: "check" }, c, el("span", { textContent: label }));
     };
     const note = (textContent) => el("div", { className: "sub", style: "margin-top:8px", textContent });
-    const colors = p.isColor && !p.alwaysMonochrome ? [["color", "Color"], ["monochrome", "Black and white"]] : [["monochrome", "Black and white"]];
+    const set = (label, control) => setting(label, control, label + " " + p.name);
     const twoSided = p.isDuplex && p.allowTwoSided || p.manualTwoSided;
-    const sides = twoSided ? [["one-sided", "One side"], ["two-sided-long-edge", "Both sides, like a book"], ["two-sided-short-edge", "Both sides, like a notepad"]] : [["one-sided", "One side"]];
+
+    const body = el("div", { className: "body" },
+      set("Paper size", select(p.mediaChoices.map(m => [m.pwg, m.label]), p.media, v => update(p.name, { media: v }))),
+      set("Quality", select([[3, "Draft"], [4, "Normal"], [5, "Best"]], p.quality, v => update(p.name, { quality: Number(v) }))),
+      set("Pages per sheet", select([[1, "1 page"], [2, "2 pages"], [4, "4 pages"]], p.pagesPerSheet, v => update(p.name, { pagesPerSheet: Number(v) }))));
+    if (p.pagesPerSheet > 1) body.append(el("div", { className: "sub", style: "margin-top:-4px", textContent: "The preview on your phone won't show this. Leave the phone's own setting at 1." }));
+    if (p.isColor) body.append(setting("Always print in black and white", switchFor(p.alwaysMonochrome, "Always print in black and white", "mono " + p.name, on => update(p.name, { alwaysMonochrome: on })), "mono row " + p.name));
+    if (!advanced) body.append(el("div", { style: "margin-top:8px" }, opener(openedMore, p.name, "More options", "more")));
+    card.append(body);
+    if (!openedMore[p.name] && !advanced) return card;
+
+    const more = el("div", { className: "body" }, set("Name on your phone", text(p.displayName, p.sharedAs, v => update(p.name, { displayName: v }), 60)));
+    if (p.isColor && !p.alwaysMonochrome) more.append(set("Color", select([["color", "Color"], ["monochrome", "Black and white"]], p.colorMode, v => update(p.name, { colorMode: v }))));
+    if (twoSided) more.append(set("Print on", select([["one-sided", "One side"], ["two-sided-long-edge", "Both sides, like a book"], ["two-sided-short-edge", "Both sides, like a notepad"]], p.sides, v => update(p.name, { sides: v }))));
     const copies = el("input", { type: "number", min: 1, max: 99, value: p.copies });
     copies.addEventListener("change", () => update(p.name, { copies: Number(copies.value) }));
+    more.append(set("Copies", copies), renderPapers(p));
 
-    card.append(el("div", { className: "grid" },
-      field("Name on your phone", text(p.displayName, p.sharedAs, v => update(p.name, { displayName: v }), 60)),
-      field("Pages per sheet", select([[1, "1 page"], [2, "2 pages"], [4, "4 pages"]], p.pagesPerSheet, v => update(p.name, { pagesPerSheet: Number(v) })))));
-    if (p.pagesPerSheet > 1) card.append(note("Every print puts " + p.pagesPerSheet + " pages on each side of the paper. The preview on your phone won't show it. Don't choose pages per sheet on the phone as well, or the pages come out even smaller."));
-    if (p.isColor) card.append(check(p.alwaysMonochrome, "Always print in black and white", v => ({ alwaysMonochrome: v })));
-
-    const usual = el("div", { className: "grid" },
-      field("Paper size", select(p.mediaChoices.map(m => [m.pwg, m.label]), p.media, v => update(p.name, { media: v }))),
-      field("Quality", select([[3, "Draft"], [4, "Normal"], [5, "Best"]], p.quality, v => update(p.name, { quality: Number(v) }))));
-    if (p.isColor && !p.alwaysMonochrome) usual.append(field("Color", select(colors, p.colorMode, v => update(p.name, { colorMode: v }))));
-    if (twoSided) usual.append(field("Print on", select(sides, p.sides, v => update(p.name, { sides: v }))));
-    const copiesField = field("Copies", copies);
-    if (p.copies === 1 && !(p.locks & 16)) copiesField.classList.add("adv");
-    usual.append(copiesField);
-    card.append(el("h3", { textContent: "Usual choices" }), el("div", { className: "sub", textContent: "Used when you don't choose something else on your phone." }), usual, renderPapers(p));
-
-    const open = el("div", { className: "row", style: "gap:4px 20px" });
+    const open = el("div", { className: "row", style: "gap:0 20px" });
     const choices = [[1, "Paper size"], [2, "Quality"], [16, "Copies"]];
     if (p.isColor && !p.alwaysMonochrome) choices.push([4, "Color"]);
     if (twoSided) choices.push([8, "One or both sides"]);
@@ -289,13 +304,14 @@
       box.addEventListener("change", () => update(p.name, { locks: box.checked ? p.locks & ~bit : p.locks | bit }));
       open.append(el("label", { className: "check" }, box, el("span", { textContent: label })));
     }
-    card.append(el("h3", { textContent: "Phones can change" }), el("div", { className: "sub", textContent: "Untick something to always use your usual choice, even if a phone still shows it. Android phones always send their own quality and sides, so untick those if yours should count. Android can still print extra copies by sending the document again." }), open);
-
-    // Two-sided options stay out of the way, but never silently: say so while one of them is on.
-    if (p.manualTwoSided) card.append(el("div", { className: "sub", style: "margin-top:14px", textContent: "Two-sided printing by hand is on (experimental). After the first sides print, turn the stack over, put it back, then press Continue on this PC or your phone. Turn it off under Technical details." }));
+    more.append(el("h3", { textContent: "Phones can change" }), el("div", { className: "sub", textContent: "Untick one to always use your choice here." }), open,
+      el("div", { className: "sub adv", style: "margin-top:8px", textContent: "Android phones always send their own quality and sides, so untick those if yours should count. Android can still print extra copies by sending the document again." }));
+    // Two-sided by hand stays out of the way, but never silently.
+    if (p.manualTwoSided && !advanced) more.append(el("div", { className: "sub", style: "margin-top:14px", textContent: "Two-sided by hand is on (experimental). Change it in technical details." }));
+    card.append(more);
 
     const tech = el("div", { className: "tech adv" }, el("h3", { textContent: "Technical details" }),
-      el("div", { className: "grid" }, field("Location shown to phones", text(p.customLocation, p.location || "For example: Study, 1st floor", v => update(p.name, { location: v }), 100))));
+      set("Location shown to phones", text(p.customLocation, p.location || "Study, 1st floor", v => update(p.name, { location: v }), 100)));
     if (p.isDuplex) tech.append(check(p.allowTwoSided, p.driverFlipGuide
       ? "Offer two-sided printing to phones, using the printer driver's own two-sided printing"
       : "Use this printer's own two-sided printing (turn off if it only pretends and asks you to flip pages)", v => ({ allowTwoSided: v })));
@@ -309,8 +325,8 @@
         check(p.backsRotated, "Turn the back sides upside down (if they come out the wrong way up)", v => ({ backsRotated: v })),
         note("On your iPhone, open http://" + state.host + ":" + state.port + "/flip once and add it to your Home Screen (Share, then Add to Home Screen). The Continue button appears there when the fronts are done.")));
     }
-    tech.append(note("Pages per sheet and always black and white are applied by Printly to every job. The usual choices are defaults that a phone can override, except where you unticked them under Phones can change."));
-    card.append(tech);
+    tech.append(note("Pages per sheet and always black and white are applied by Printly to every job. The other choices are used when the phone does not send its own, and always where you unticked them under Phones can change."));
+    more.append(tech);
     return card;
   }
 
@@ -330,7 +346,7 @@
       pick.replaceChildren(...names.map(n => el("option", { value: n, textContent: n, selected: n === before })));
     }
     $("testPrint").disabled = !s.running || !names.length;
-    if (!s.running || !names.length) $("testStatus").textContent = "Switch on a printer above first.";
+    if (!s.running || !names.length) $("testStatus").textContent = "Switch on a printer first.";
     else {
       const job = testJob && s.jobs.find(j => j.id === testJob.jobId && j.printer === testJob.printer);
       $("testStatus").textContent = job ? job.state + (job.message && !job.state.includes(job.message) ? ": " + job.message : "") : "";
@@ -382,12 +398,13 @@
         el("div", { className: "row", style: "margin-top:8px" }, go, stop, el("span", { className: "sub", textContent: "On a phone: http://" + s.host + ":" + s.port + "/flip" }))));
     }
     const list = $("printers"); list.replaceChildren(...s.printers.filter(p => advanced || !tuckedAway(p)).map(renderPrinter));
-    const hidden = advanced ? [] : s.printers.filter(tuckedAway);
-    if (hidden.length) list.append(el("div", { className: "sub", style: "margin:0 4px", textContent: "Not shown, because they don't print on paper: " + hidden.map(p => p.name).join(", ") + ". Show technical details to use them." }));
-    if (!s.printers.length) list.append(el("div", { className: "card sub", textContent: "No printers found on this PC. Add your printer to the PC first, then select Look for new printers." }));
+    const hidden = advanced ? 0 : s.printers.filter(tuckedAway).length;
+    $("hiddenPrinters").textContent = hidden ? "Printers that don't use paper are hidden" : "";
+    if (!s.printers.length) list.append(el("div", { className: "card sub", textContent: "No printers found on this PC. Add your printer to the PC first, then select Look for new printers below." }));
     $("setup").replaceChildren(renderSetup(s));
     $("scanning").replaceChildren(renderScanning(s));
     $("saveFolder").replaceChildren(renderSaveFolder(s.saveFolder));
+    $("scanState").textContent = s.scanEnabled ? "On" : "Off"; $("saveState").textContent = s.saveFolder.enabled ? "On" : "Off";
     renderTest(s);
     const jobs = $("jobs"); jobs.replaceChildren();
     for (const j of s.jobs) jobs.append(el("tr", {},
@@ -396,20 +413,23 @@
     if (!s.jobs.length) jobs.append(el("tr", {}, el("td", { colSpan: 5, className: "sub", textContent: "Nothing printed yet." })));
   }
 
-  async function load() {
-    if (busy) return; busy = true;
+  // force: something was just changed here, so redraw even though its control still has the focus.
+  async function load(force) {
+    if (busy) { if (force) again = true; return; }
+    busy = true;
     try {
       state = await api("/api/state");
       const focused = document.activeElement;
       // Don't redraw under the user while they are choosing a value.
-      if (!(focused && focused.closest && (focused.closest("#printers") || focused.closest("#saveFolder")) && (focused.tagName === "SELECT" || focused.tagName === "INPUT" && focused.type !== "checkbox"))) {
+      if (force || !(focused && focused.closest && (focused.closest("#printers") || focused.closest("#saveFolder")) && (focused.tagName === "SELECT" || focused.tagName === "INPUT" && focused.type !== "checkbox"))) {
         const key = focused && focused.dataset && focused.dataset.key;
         render();
-        if (key) { const again = [...document.querySelectorAll("[data-key]")].find(n => n.dataset.key === key); if (again) again.focus({ preventScroll: true }); }
+        if (key) { const same = [...document.querySelectorAll("[data-key]")].find(n => n.dataset.key === key); if (same) same.focus({ preventScroll: true }); }
       }
     }
     catch (e) { $("statusDot").className = "dot bad"; $("statusText").textContent = token ? e.message : "Open settings from the Printly tray icon."; }
     finally { busy = false; }
+    if (again) { again = false; return load(true); }
     if ($("logBox").open) { try { $("log").textContent = await api("/api/log"); } catch { } }
   }
 
@@ -437,7 +457,7 @@
     const r = testReport(); if (!r) return;
     try { await navigator.clipboard.writeText(r.title + "\n\n" + r.body); toast("Copied"); } catch { toast("Your browser didn't allow copying."); }
   });
-  $("logBox").addEventListener("toggle", load);
+  $("logBox").addEventListener("toggle", () => load());
   $("history").addEventListener("click", async () => {
     try {
       const csv = await api("/api/history.csv");
