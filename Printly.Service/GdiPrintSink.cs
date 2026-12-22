@@ -91,6 +91,7 @@ internal sealed class GdiPrintSink(Func<string, PlatformPrinter?> lookup, string
                 if (Gdi.EndDoc(hdc) <= 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows could not finish the print job.");
                 started = false;
                 if (job.Report.WaitUntilPrinted) job.Report.Printed = SpoolerWatch.WaitUntilPrinted(printer.Name, (uint)spoolerJob, job.Report.Status, log, token);
+                else job.Report.Check = _ => Task.FromResult(SpoolerWatch.Check(printer.Name, (uint)spoolerJob));
                 log($"PRINTED job={job.JobId} printer={printer.Name} pages={pagesSent} copies={copies} driverCopies={driverCopies} format={job.Format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} pages-selected={PageRange.Describe(ranges)} pass={job.Options.Pass} perSheet={perSheet} rotated={rotate} confirmed={job.Report.Printed}");
             }
             finally

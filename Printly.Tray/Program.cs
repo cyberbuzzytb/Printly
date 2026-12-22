@@ -117,6 +117,9 @@ internal static unsafe class Program
         if (s is null || !s.Reachable) return;
         foreach (var job in s.Jobs)
         {
+            // A job is announced as sent first; this comes later, once, if it gets stuck in the print queue.
+            if (job.State.StartsWith("Not printed yet", StringComparison.Ordinal) && seenJobs.Add(job.Key + "|stuck") && primed)
+                Balloon("Not printed yet", $"{job.Name} on {job.Printer}: {job.State[16..].Trim()}", NIIF_ERROR);
             bool finished = job.State.StartsWith("Sent", StringComparison.Ordinal) || job.State.StartsWith("Printed", StringComparison.Ordinal) || job.State.StartsWith("Failed", StringComparison.Ordinal);
             if (!finished || !seenJobs.Add(job.Key)) continue;
             if (!primed) continue;

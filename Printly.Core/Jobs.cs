@@ -31,6 +31,7 @@ public sealed class PrintJob
     public bool AwaitingDocument { get; private set; }
     /// <summary>The number of copies is settled, whatever kind of document arrives later.</summary>
     internal bool CopiesDecided { get; set; }
+    internal Func<CancellationToken, Task<QueueProgress?>>? Check { get; set; }
     internal byte[]? Document { get; private set; }
     internal CancellationToken CancellationToken => cancel.Token;
 
@@ -122,6 +123,9 @@ public sealed class JobManager : IAsyncDisposable
 
     public Func<string, string>? FlipUrl { get; set; }
 
+    /// <summary>Called for a job that was handed over but not seen printing, with a way to look it up.</summary>
+    public Action<PrintJob, Func<CancellationToken, Task<QueueProgress?>>>? Follow { get; set; }
+
     public JobManager(IPrintSink sink, Func<long> clock, int firstJobId = 1)
     {
         this.sink = sink; this.clock = clock; nextId = Math.Max(0, firstJobId - 1);
@@ -209,6 +213,7 @@ public sealed class JobManager : IAsyncDisposable
                             : await PrintOnceAsync(job, document, job.Options, linked.Token);
                     job.Finish(JobState.Completed, "job-completed-successfully", done, clock());
                     Changed?.Invoke(new(job, done));
+                    if (job.Check is { } check) Follow?.Invoke(job, check);
                 }
                 catch (OperationCanceledException) when (job.CancellationToken.IsCancellationRequested)
                 {
@@ -234,7 +239,9 @@ public sealed class JobManager : IAsyncDisposable
 
     private async Task<string> PrintOnceAsync(PrintJob job, byte[] document, PrintOptions options, CancellationToken token)
     {
-        await sink.PrintAsync(new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, options), token);
+        var request = new PrintJobRequest(job.Id, job.PrinterName, job.Name, job.UserName, job.Format, document, options);
+        await sink.PrintAsync(request, token);
+        job.Check = request.Report.Check;
         return "Sent to the printer";
     }
 

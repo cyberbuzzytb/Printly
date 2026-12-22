@@ -267,6 +267,9 @@ public sealed class PrintReport
     /// <summary>True when the sink saw the printer finish the pages; false when it could only hand them over.</summary>
     public bool Printed { get; set; }
 
+    /// <summary>Set by a sink that only handed the job over: looks up where it is now, or null when that can't be read.</summary>
+    public Func<CancellationToken, Task<QueueProgress?>>? Check { get; set; }
+
     /// <summary>Progress for the owner while the sink waits, such as "The printer is offline".</summary>
     public Action<string>? Status { get; init; }
 }

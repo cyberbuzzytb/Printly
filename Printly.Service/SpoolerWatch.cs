@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Printly.Core;
 using Printly.Service.Native;
 
 namespace Printly.Service;
@@ -47,6 +48,27 @@ internal static class SpoolerWatch
                 }
                 token.WaitHandle.WaitOne(1000);
             }
+        }
+        finally { Winspool.ClosePrinter(handle); }
+    }
+
+    /// <summary>One look at a job that was only handed over. Never changes the job.</summary>
+    public static QueueProgress? Check(string printerName, uint jobId)
+    {
+        if (!Winspool.OpenPrinter(printerName, out nint handle, 0)) return null;
+        try
+        {
+            if (Read(handle, jobId) is not var (flags, pagesPrinted, totalPages, text)) return new(Printed: true); // finished jobs leave the queue
+            bool printing = (flags & Winspool.JOB_STATUS_PRINTING) != 0;
+            if ((flags & (Winspool.JOB_STATUS_PRINTED | Winspool.JOB_STATUS_COMPLETE)) != 0 && !printing) return new(Printed: true);
+            if ((flags & (Winspool.JOB_STATUS_DELETING | Winspool.JOB_STATUS_DELETED)) != 0) return new(Removed: true);
+            bool offline = PrinterOffline(handle);
+            bool attention = (flags & (Winspool.JOB_STATUS_ERROR | Winspool.JOB_STATUS_USER_INTERVENTION | Winspool.JOB_STATUS_BLOCKED_DEVQ)) != 0;
+            bool problem = offline || attention || (flags & (Winspool.JOB_STATUS_PAPEROUT | Winspool.JOB_STATUS_OFFLINE | Winspool.JOB_STATUS_PAUSED)) != 0;
+            string? words = !problem ? null : Describe(flags, pagesPrinted, totalPages, text, offline);
+            // Windows often gives no reason at all; turning the printer off and on clears most of these.
+            if (words == "The printer needs attention") words += ". Check its lights and paper, or turn it off and on again";
+            return new(Problem: words, Waiting: !printing);
         }
         finally { Winspool.ClosePrinter(handle); }
     }

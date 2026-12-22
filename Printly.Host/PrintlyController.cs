@@ -24,6 +24,7 @@ public sealed class PrintlyController : BackgroundService
     private PrintlyServer? server;
     private string? error;
     private string? warning;
+    private readonly CancellationTokenSource stopping = new();
     private readonly SemaphoreSlim refreshSignal = new(0);
     private readonly AppPaths paths;
     private readonly JobHistory history;
@@ -68,6 +69,7 @@ public sealed class PrintlyController : BackgroundService
             try { await refreshSignal.WaitAsync(RefreshInterval, stoppingToken); }
             catch (OperationCanceledException) { break; }
         }
+        stopping.Cancel();
         await gate.WaitAsync(CancellationToken.None);
         try { await StopServerAsync(); }
         finally { gate.Release(); }
@@ -187,6 +189,7 @@ public sealed class PrintlyController : BackgroundService
         var candidate = new PrintlyServer(() => shared, sink, HostName, Log) { Scans = scans };
         candidate.Printer.Jobs.DesktopPrint = Desktop.PrintAsync;
         candidate.Printer.Jobs.Changed += OnJobChanged;
+        candidate.Printer.Jobs.Follow = FollowJob;
         candidate.BonjourFaulted += ex => { error = "Bonjour advertising stopped: " + ex.Message; };
         try
         {
@@ -256,6 +259,28 @@ public sealed class PrintlyController : BackgroundService
         public Task PrintAsync(PrintJobRequest job, CancellationToken token) =>
             (job.PrinterName == SaveFolderQueue ? folder : queues).PrintAsync(job, token);
     }
+
+    /// <summary>
+    /// Follows a job here rather than in the server, which restarts whenever a printer setting changes.
+    /// </summary>
+    private void FollowJob(PrintJob job, Func<CancellationToken, Task<QueueProgress?>> check) => _ = Task.Run(async () =>
+    {
+        try
+        {
+            await new JobFollower().FollowAsync(check, summary =>
+            {
+                lock (recentJobs)
+                {
+                    // Changed in place: the job keeps its time and its line in the list.
+                    for (var node = recentJobs.First; node is not null; node = node.Next)
+                        if (node.Value.Id == job.Id && node.Value.Printer == job.PrinterName) { node.Value = node.Value with { State = summary, Message = "" }; break; }
+                }
+                Log($"JOB {job.Id} printer={job.PrinterName} queue: {summary}");
+            }, stopping.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log($"FOLLOW-ERROR job={job.Id} {ex.Message}"); }
+    });
 
     private void OnJobChanged(JobEvent e)
     {

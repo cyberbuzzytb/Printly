@@ -153,7 +153,35 @@ internal sealed class CupsPlatform : IPrinterPlatform
                 throw new InvalidOperationException($"CUPS refused the job: {response.String("status-message") ?? "status 0x" + response.Code.ToString("X4")}");
             if (job.Report.WaitUntilPrinted && response.Int("job-id") is int cupsJob)
                 job.Report.Printed = await WaitUntilPrintedAsync(printer.Name, cupsJob, job, token);
+            else if (response.Int("job-id") is int handedOver) job.Report.Check = t => CheckAsync(printer.Name, handedOver, job.UserName, t);
             log($"PRINTED job={job.JobId} printer={printer.Name} cups-job={response.Int("job-id")} format={format} media={job.Options.Media} sides={job.Options.Sides} color={job.Options.ColorMode} copies={job.Options.Copies} pages={PageRange.Describe(job.Options.PageRanges)} pass={job.Options.Pass} confirmed={job.Report.Printed}");
+        }
+
+        /// <summary>One look at a job that was only handed over.</summary>
+        private async Task<QueueProgress?> CheckAsync(string queue, int cupsJob, string user, CancellationToken token)
+        {
+            string name = Uri.EscapeDataString(queue);
+            IppMessage state;
+            try
+            {
+                state = await cups.SendAsync("/printers/" + name, CupsClient.Request(IppOperation.GetJobAttributes, "ipp://localhost/printers/" + name, op => op
+                    .Add("job-id", Int(cupsJob))
+                    .Add(new IppAttribute("requested-attributes", Str(IppTag.Keyword, "job-state"), Str(IppTag.Keyword, "job-printer-state-message"))), user: user), [], token);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException) { return null; }
+            if (state.Code >= 0x0400) return null;
+            string why = state.String("job-printer-state-message") is { Length: > 0 } m ? ": " + m : "";
+            return state.Int("job-state") switch
+            {
+                9 => new(Printed: true),
+                7 => new(Removed: true),
+                8 => new(Problem: "CUPS could not print it" + why),
+                6 => new(Problem: "The printer needs attention" + why),
+                4 => new(Problem: "It is held in the print queue"),
+                5 => new(),
+                3 => new(Waiting: true),
+                _ => null,
+            };
         }
 
         /// <summary>Follows the CUPS job until it completes, so a two-sided-by-hand flip is only asked for once the paper is out.</summary>
